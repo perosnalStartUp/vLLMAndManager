@@ -1,0 +1,7 @@
+{
+  "schemaVersion": "adapter-ready-v1",
+  "artifactVersion": "v1",
+  "artifactManifestFile": "artifact_manifest.json",
+  "artifactManifestSha256": "ff18dfa9af21adb69b47ffb16257e6ede843bdd583f8fb31e9be0a313c20babd",
+  "createdAt": "2026-07-23T18:21:32-04:00"
+}

@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.personal-lora.internal/w0/model-manifest.schema.json",
+  "title": "Personal LoRA model manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "modelId",
+    "modelRepo",
+    "modelRevision",
+    "tokenizerRepo",
+    "tokenizerRevision",
+    "chatTemplate",
+    "weightsFormat",
+    "license",
+    "selectedAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "model-manifest-v1"
+    },
+    "modelId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "modelRepo": {
+      "type": "string",
+      "minLength": 3
+    },
+    "modelRevision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "tokenizerRepo": {
+      "type": "string",
+      "minLength": 3
+    },
+    "tokenizerRevision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "chatTemplate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sourceFile",
+        "jsonPointer",
+        "canonicalization",
+        "sha256"
+      ],
+      "properties": {
+        "sourceFile": {
+          "const": "tokenizer_config.json"
+        },
+        "jsonPointer": {
+          "const": "/chat_template"
+        },
+        "canonicalization": {
+          "const": "utf8-json-decoded-string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "weightsFormat": {
+      "const": "safetensors"
+    },
+    "license": {
+      "const": "apache-2.0"
+    },
+    "selectedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

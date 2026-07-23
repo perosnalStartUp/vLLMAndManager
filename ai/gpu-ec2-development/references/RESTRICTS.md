@@ -54,6 +54,12 @@ and explain why the other is unaffected.
 
 ## 4. Shared Artifact Restrictions
 
+The frozen W0 v1 contract sources are:
+
+- `routeMap/contracts/w0/model-manifest.schema.json`;
+- `routeMap/contracts/w0/artifact-manifest.schema.json`;
+- `routeMap/contracts/w0/ready-marker.schema.json`.
+
 Each adapter manifest includes:
 
 - `jobId`, `userId`, `loraId`, `modelId`.
@@ -66,6 +72,10 @@ Each adapter manifest includes:
 - LoRA rank/alpha/dropout/target modules.
 - File sizes and SHA-256 checksums.
 - Evaluation summary and creation timestamp.
+
+`READY` is a JSON commit marker written last. Its `artifactManifestSha256` is calculated over the
+exact published `artifact_manifest.json` bytes and becomes the load/cache `artifactSha256`.
+Published prefixes are immutable after `READY` is visible.
 
 Working must reject an artifact with missing or incompatible required fields.
 

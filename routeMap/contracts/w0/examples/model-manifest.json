@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "model-manifest-v1",
+  "modelId": "qwen-7b",
+  "modelRepo": "Qwen/Qwen2.5-7B-Instruct",
+  "modelRevision": "a09a35458c702b33eeacc393d103063234e8bc28",
+  "tokenizerRepo": "Qwen/Qwen2.5-7B-Instruct",
+  "tokenizerRevision": "a09a35458c702b33eeacc393d103063234e8bc28",
+  "chatTemplate": {
+    "sourceFile": "tokenizer_config.json",
+    "jsonPointer": "/chat_template",
+    "canonicalization": "utf8-json-decoded-string",
+    "sha256": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f"
+  },
+  "weightsFormat": "safetensors",
+  "license": "apache-2.0",
+  "selectedAt": "2026-07-23T18:21:32-04:00"
+}

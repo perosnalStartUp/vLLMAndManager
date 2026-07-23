@@ -116,6 +116,12 @@ used only in an approved offline synthesis step, never in live inference.
 
 ## 7. Training Profile
 
+Training uses the shared frozen W0 model manifest:
+
+```text
+Qwen/Qwen2.5-7B-Instruct@a09a35458c702b33eeacc393d103063234e8bc28
+```
+
 Initial candidate:
 
 ```yaml
@@ -244,6 +250,9 @@ A database-only cancel update without a worker check is incomplete.
 
 ## 12. Artifact Publication
 
+The shared v1 contract source is `contracts/w0/artifact-manifest.schema.json`; its commit marker is
+`contracts/w0/ready-marker.schema.json`.
+
 Final adapter directory:
 
 ```text
@@ -253,6 +262,11 @@ artifact_manifest.json
 eval_metrics.json
 READY
 ```
+
+Upload the referenced files and the final `artifact_manifest.json`, then calculate SHA-256 over the
+exact manifest bytes and write the JSON `READY` marker last. That
+`artifactManifestSha256` becomes the Working load/cache `artifactSha256`. The prefix is immutable
+after `READY` is visible.
 
 Manifest includes:
 
@@ -380,12 +394,11 @@ Milestone status and dates are recorded only in the dev doc.
 ## 20. Open Decisions
 
 1. Pair-generation method and privacy approval.
-2. Exact Qwen revision.
-3. QLoRA versus BF16 profile.
-4. Dataset/job upper bounds.
-5. Checkpoint retention.
-6. Spot policy.
-7. Cancel query contract.
+2. QLoRA versus BF16 profile.
+3. Dataset/job upper bounds.
+4. Checkpoint retention.
+5. Spot policy.
+6. Cancel query contract.
 
 ## 21. Decision Log
 
@@ -401,3 +414,13 @@ Milestone status and dates are recorded only in the dev doc.
   checkpointing.
 - Reason: no single mechanism protects against duplicate delivery and every termination mode.
 - Consequence: message deletion happens only after artifact commit and accepted terminal callback.
+
+### 2026-07-23 — Consume the shared W0 model and adapter contracts
+
+- Decision: train against
+  `Qwen/Qwen2.5-7B-Instruct@a09a35458c702b33eeacc393d103063234e8bc28` and publish
+  adapters using the shared artifact-manifest and READY schemas under `contracts/w0/`.
+- Reason: Working can safely load an artifact only when Training records the exact model,
+  tokenizer, chat template, provenance, LoRA settings, files and checksums.
+- Consequence: the exact Qwen revision is no longer a Training open decision. T0 still must freeze
+  the queue, dataset and callback contracts before it is complete.

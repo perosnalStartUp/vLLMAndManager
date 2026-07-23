@@ -7,24 +7,24 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-07-23T18:00:48-04:00 |
-| Phase | W0 — design and development controls |
-| Status | Version 0/1 boundaries and runtime environment contract documented; implementation not started |
-| Branch | `base_settings` |
-| Current/base commit | `2d1dfab` |
+| Last updated | 2026-07-23T18:32:45-04:00 |
+| Phase | W0 — contract freeze |
+| Status | model, artifact, READY and Backend API contracts implemented and locally verified; W1 runtime not started |
+| Branch | `W0_dev` |
+| Current/base commit | `b069611` |
 | Resulting commit | `uncommitted` |
 | PR | N/A — no Git remote/PR detected |
-| Last verified environment | documentation/static validation only |
-| Last verified outcome | Version 0 same-VPC private design and Version 1 ALB gate are consistent |
+| Last verified environment | local documentation workspace; Python 3 standard library |
+| Last verified outcome | W0 validator passed and all 8 contract/negative tests passed |
 | AWS resources changed | none |
-| Current blocker | exact Qwen revision, private DNS name and Version 0 TLS policy are not frozen |
-| Next concrete step | freeze those inputs and scaffold the single-node Adapter Manager contract |
+| Current blocker | none for W0; no Adapter Manager runtime exists yet |
+| Next concrete step | start W1 by scaffolding Adapter Manager request validation and artifact materialization |
 
 ## Milestones
 
 | ID | Milestone | Status | Started | Verified/Deployed | Evidence |
 |---|---|---|---|---|---|
-| W0 | Freeze model/artifact/Backend contracts | in progress | 2026-07-22 | — | design baseline exists; model SHA unresolved |
+| W0 | Freeze model/artifact/Backend contracts | verified | 2026-07-22 | 2026-07-23 | schemas, OpenAPI, fixtures, validator and 8 contract/negative tests pass |
 | W1 | Adapter Manager local implementation | not started | — | — | — |
 | W2 | vLLM + real test LoRA GPU smoke | not started | — | — | — |
 | W3 | Version 0 Working AMI, one private EC2 and private DNS | not started | — | — | — |
@@ -38,6 +38,7 @@
 | Documentation workspace | N/A | 2026-07-22 | Design/control files prepared; no runtime verification |
 | Documentation workspace | N/A | 2026-07-23 | Test V1 no-ALB design consistency check passed |
 | Documentation workspace | N/A | 2026-07-23 | Version 0/1 terminology, network and runtime configuration contract checked |
+| Local contract workspace | `Qwen/Qwen2.5-7B-Instruct@a09a35458c702b33eeacc393d103063234e8bc28` | 2026-07-23 | W0 validator and 8 contract/negative tests passed; no GPU/AWS runtime tested |
 
 ## Development Log
 
@@ -147,6 +148,59 @@
   - The deployment/configuration injection mechanism is intentionally deferred.
   - Version 0 has planned downtime and no horizontal failover.
 - Next step: freeze the remaining Version 0 inputs and scaffold Adapter Manager contract tests.
+
+### 2026-07-23T18:28:55-04:00 — Freeze and verify W0 contracts
+
+- Scope: Working W0 plus the shared model and adapter artifact contract consumed by Training.
+- Branch: `W0_dev`.
+- Base commit: `b069611`.
+- Resulting commit: `uncommitted`.
+- PR: N/A — no Git remote/PR detected.
+- AWS environment: none.
+- Work completed:
+  - Pinned model and tokenizer to
+    `Qwen/Qwen2.5-7B-Instruct@a09a35458c702b33eeacc393d103063234e8bc28`.
+  - Defined the chat-template hash canonicalization and fixed SHA-256.
+  - Added JSON schemas for the model manifest, adapter manifest and JSON READY commit marker.
+  - Added a Version 0 OpenAPI contract for load, unload, chat, health, metrics and stable errors.
+  - Bound runtime LoRA names to `loraId` plus the manifest-hash prefix.
+  - Added synthetic fixtures, a standard-library validator and negative contract tests.
+  - Made the transport scheme deployment-configurable: private HTTP is development-only with no
+    reusable bearer secret; real data requires HTTPS or another reviewed encrypted path.
+- Observable effect:
+  - W1 has executable contract inputs rather than prose-only assumptions.
+  - Training and Working now share one immutable model and adapter-publication identity.
+  - No Backend code, Adapter Manager runtime, model weights, AMI or AWS resource changed.
+- Verification:
+  - Official Hugging Face model API returned
+    `sha=a09a35458c702b33eeacc393d103063234e8bc28`.
+  - `jq -j '.chat_template' <pinned tokenizer_config.json> | shasum -a 256` →
+    `cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f`.
+  - `python3 routeMap/contracts/w0/validate_contracts.py` →
+    `W0 contract validation passed`.
+  - `python3 -m unittest discover -s routeMap/contracts/w0/tests -v` → 8 tests passed.
+  - `python3 -m compileall -q routeMap/contracts/w0` → passed.
+  - `find routeMap/contracts/w0 -name '*.json' -type f -print0 | xargs -0 -n1 jq empty` →
+    passed.
+  - `git diff --check` → passed with no output.
+  - Added-line credential/private-key pattern scan → no matches.
+  - GPU/AWS/Backend integration tests: not run; this milestone freezes local contracts and this
+    overlay contains no runtime or Backend implementation.
+- Files/artifacts:
+  - `ai/BASE_SETTINGS.md`
+  - `ai/gpu-ec2-development/references/RESTRICTS.md`
+  - `routeMap/contracts/w0/`
+  - `routeMap/GPU_WORKING_EC2_DESIGN.md`
+  - `routeMap/GPU_WORKING_EC2_DEV_DOC.md`
+  - `routeMap/GPU_TRAINING_EC2_DESIGN.md`
+  - `routeMap/GPU_TRAINING_EC2_DEV_DOC.md`
+- Known limitations:
+  - Contract fixtures are synthetic and are not deployable artifacts.
+  - Compatibility with the actual Backend implementation is not yet exercised in this overlay.
+  - Maximum LoRA rank, context/output bounds and performance settings remain benchmark decisions.
+  - Private DNS, certificate delivery and deployment configuration injection remain W3 decisions.
+- Next step: scaffold W1 Adapter Manager parsing, prefix validation, manifest verification and
+  explicit no-fallback error behavior against these contracts.
 
 ## Failures and Corrections
 

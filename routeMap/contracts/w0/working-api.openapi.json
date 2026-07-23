@@ -1,0 +1,478 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Personal LoRA Working Adapter Manager API",
+    "version": "1.0.0",
+    "description": "Frozen W0 Backend-to-Adapter-Manager contract. Version 0 uses load then chat on one private instance."
+  },
+  "paths": {
+    "/v1/load_lora_adapter": {
+      "post": {
+        "summary": "Materialize, validate and load one immutable adapter",
+        "description": "The S3 URI must match the configured bucket and prefix. The machine name must be derived from loraId and artifactSha256.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoadLoraRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Adapter is loaded in the local vLLM runtime",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoadLoraResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/unload_lora_adapter": {
+      "post": {
+        "summary": "Unload one machine adapter name when it has no in-flight references",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnloadLoraRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Adapter was unloaded or was already absent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnloadLoraResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/chat/completions": {
+      "post": {
+        "summary": "Generate with an adapter that was loaded on this Version 0 instance",
+        "description": "The model field is the machine adapter name. If it is absent or failed, return ADAPTER_NOT_LOADED and never use the base model.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatCompletionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OpenAI-compatible chat completion response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatCompletionResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/health/live": {
+      "get": {
+        "summary": "Process liveness",
+        "responses": {
+          "200": {
+            "description": "Adapter Manager process is alive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "summary": "Model and runtime readiness",
+        "responses": {
+          "200": {
+            "description": "Adapter Manager is ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "summary": "Prometheus metrics without prompts or responses",
+        "responses": {
+          "200": {
+            "description": "Prometheus text exposition",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Permitted only over HTTPS. Approved non-sensitive private HTTP development deployments do not send a reusable bearer secret."
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "Stable Adapter Manager error",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Uuid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+      },
+      "Sha256": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "RuntimeLoraName": {
+        "type": "string",
+        "pattern": "^lora-[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}-[0-9a-f]{12}$"
+      },
+      "LoadLoraRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "lora_name",
+          "lora_path",
+          "loraId",
+          "artifactVersion",
+          "artifactSha256",
+          "modelId"
+        ],
+        "properties": {
+          "lora_name": {
+            "$ref": "#/components/schemas/RuntimeLoraName"
+          },
+          "lora_path": {
+            "type": "string",
+            "pattern": "^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]/.+/$"
+          },
+          "loraId": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "artifactVersion": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          },
+          "artifactSha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "modelId": {
+            "const": "qwen-7b"
+          }
+        }
+      },
+      "LoadLoraResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "runtimeLoraName",
+          "artifactSha256",
+          "modelId",
+          "cacheStatus"
+        ],
+        "properties": {
+          "status": {
+            "const": "loaded"
+          },
+          "runtimeLoraName": {
+            "$ref": "#/components/schemas/RuntimeLoraName"
+          },
+          "artifactSha256": {
+            "$ref": "#/components/schemas/Sha256"
+          },
+          "modelId": {
+            "const": "qwen-7b"
+          },
+          "cacheStatus": {
+            "enum": [
+              "hit",
+              "downloaded"
+            ]
+          }
+        }
+      },
+      "UnloadLoraRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "lora_name"
+        ],
+        "properties": {
+          "lora_name": {
+            "$ref": "#/components/schemas/RuntimeLoraName"
+          }
+        }
+      },
+      "UnloadLoraResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "runtimeLoraName"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "unloaded",
+              "notLoaded"
+            ]
+          },
+          "runtimeLoraName": {
+            "$ref": "#/components/schemas/RuntimeLoraName"
+          }
+        }
+      },
+      "ChatMessage": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "role",
+          "content"
+        ],
+        "properties": {
+          "role": {
+            "enum": [
+              "system",
+              "user",
+              "assistant",
+              "tool"
+            ]
+          },
+          "content": {
+            "type": "string"
+          }
+        }
+      },
+      "ChatCompletionRequest": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "model",
+          "messages"
+        ],
+        "properties": {
+          "model": {
+            "$ref": "#/components/schemas/RuntimeLoraName"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatMessage"
+            },
+            "minItems": 1
+          },
+          "max_tokens": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "temperature": {
+            "type": "number",
+            "minimum": 0
+          },
+          "top_p": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1
+          },
+          "stream": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ChatCompletionResponse": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": [
+          "model",
+          "choices"
+        ],
+        "properties": {
+          "model": {
+            "$ref": "#/components/schemas/RuntimeLoraName"
+          },
+          "choices": {
+            "type": "array",
+            "minItems": 1
+          }
+        }
+      },
+      "LiveResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "const": "live"
+          }
+        }
+      },
+      "ReadyResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "modelId",
+          "modelRevision",
+          "tokenizerRevision",
+          "chatTemplateSha256",
+          "vllmReachable",
+          "cacheWritable"
+        ],
+        "properties": {
+          "status": {
+            "const": "ready"
+          },
+          "modelId": {
+            "const": "qwen-7b"
+          },
+          "modelRevision": {
+            "const": "a09a35458c702b33eeacc393d103063234e8bc28"
+          },
+          "tokenizerRevision": {
+            "const": "a09a35458c702b33eeacc393d103063234e8bc28"
+          },
+          "chatTemplateSha256": {
+            "const": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f"
+          },
+          "vllmReachable": {
+            "const": true
+          },
+          "cacheWritable": {
+            "const": true
+          }
+        }
+      },
+      "ErrorCode": {
+        "enum": [
+          "AUTHENTICATION_REQUIRED",
+          "INVALID_REQUEST",
+          "ADAPTER_SOURCE_FORBIDDEN",
+          "ADAPTER_NOT_READY",
+          "ADAPTER_NOT_LOADED",
+          "ADAPTER_IN_USE",
+          "ARTIFACT_INCOMPATIBLE",
+          "ARTIFACT_CORRUPT",
+          "ADAPTER_LOAD_FAILED",
+          "SATURATED",
+          "VLLM_UNAVAILABLE",
+          "INTERNAL_ERROR"
+        ]
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message",
+              "retryable",
+              "requestId"
+            ],
+            "properties": {
+              "code": {
+                "$ref": "#/components/schemas/ErrorCode"
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1
+              },
+              "retryable": {
+                "type": "boolean"
+              },
+              "requestId": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

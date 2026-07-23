@@ -1,0 +1,295 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.personal-lora.internal/w0/artifact-manifest.schema.json",
+  "title": "Personal LoRA adapter artifact manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "artifactVersion",
+    "jobId",
+    "userId",
+    "loraId",
+    "modelId",
+    "baseModel",
+    "tokenizer",
+    "dataset",
+    "provenance",
+    "dependencies",
+    "training",
+    "evaluation",
+    "files",
+    "createdAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "adapter-manifest-v1"
+    },
+    "artifactVersion": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "jobId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "userId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "loraId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "modelId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "baseModel": {
+      "$ref": "#/$defs/repositoryRevision"
+    },
+    "tokenizer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo",
+        "revision",
+        "chatTemplateSha256"
+      ],
+      "properties": {
+        "repo": {
+          "type": "string",
+          "minLength": 3
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "chatTemplateSha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "dataset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "uri",
+        "sha256"
+      ],
+      "properties": {
+        "uri": {
+          "$ref": "#/$defs/s3Uri"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "trainingCodeCommit",
+        "containerImageDigest",
+        "amiId"
+      ],
+      "properties": {
+        "trainingCodeCommit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "containerImageDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "amiId": {
+          "type": "string",
+          "pattern": "^ami-[0-9a-f]{17}$"
+        }
+      }
+    },
+    "dependencies": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "required": [
+        "torch",
+        "transformers",
+        "trl",
+        "peft"
+      ],
+      "minProperties": 4
+    },
+    "training": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profile",
+        "method",
+        "lora",
+        "hyperparameters"
+      ],
+      "properties": {
+        "profile": {
+          "type": "string",
+          "minLength": 1
+        },
+        "method": {
+          "enum": [
+            "qlora",
+            "bf16-lora"
+          ]
+        },
+        "lora": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rank",
+            "alpha",
+            "dropout",
+            "targetModules"
+          ],
+          "properties": {
+            "rank": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "alpha": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "dropout": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "targetModules": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          }
+        },
+        "hyperparameters": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "integer",
+              "boolean",
+              "null"
+            ]
+          },
+          "minProperties": 1
+        }
+      }
+    },
+    "evaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "metricsFile",
+        "summary"
+      ],
+      "properties": {
+        "status": {
+          "const": "passed"
+        },
+        "metricsFile": {
+          "const": "eval_metrics.json"
+        },
+        "summary": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "integer",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "adapter_config.json",
+        "adapter_model.safetensors",
+        "eval_metrics.json"
+      ],
+      "properties": {
+        "adapter_config.json": {
+          "$ref": "#/$defs/file"
+        },
+        "adapter_model.safetensors": {
+          "$ref": "#/$defs/file"
+        },
+        "eval_metrics.json": {
+          "$ref": "#/$defs/file"
+        }
+      }
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "s3Uri": {
+      "type": "string",
+      "pattern": "^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]/.+$"
+    },
+    "repositoryRevision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo",
+        "revision"
+      ],
+      "properties": {
+        "repo": {
+          "type": "string",
+          "minLength": 3
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        }
+      }
+    },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sizeBytes",
+        "sha256"
+      ],
+      "properties": {
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    }
+  }
+}

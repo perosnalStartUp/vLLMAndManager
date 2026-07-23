@@ -1,0 +1,11 @@
+{
+  "model": "lora-00000000-0000-4000-8000-000000000003-ff18dfa9af21",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Contract fixture input."
+    }
+  ],
+  "max_tokens": 16,
+  "stream": false
+}

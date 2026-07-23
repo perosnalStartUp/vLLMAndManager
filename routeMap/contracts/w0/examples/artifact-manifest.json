@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "adapter-manifest-v1",
+  "artifactVersion": "v1",
+  "jobId": "00000000-0000-4000-8000-000000000001",
+  "userId": "00000000-0000-4000-8000-000000000002",
+  "loraId": "00000000-0000-4000-8000-000000000003",
+  "modelId": "qwen-7b",
+  "baseModel": {
+    "repo": "Qwen/Qwen2.5-7B-Instruct",
+    "revision": "a09a35458c702b33eeacc393d103063234e8bc28"
+  },
+  "tokenizer": {
+    "repo": "Qwen/Qwen2.5-7B-Instruct",
+    "revision": "a09a35458c702b33eeacc393d103063234e8bc28",
+    "chatTemplateSha256": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f"
+  },
+  "dataset": {
+    "uri": "s3://contract-fixture/datasets/00000000-0000-4000-8000-000000000002/v1/processed.jsonl",
+    "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+  },
+  "provenance": {
+    "trainingCodeCommit": "0000000000000000000000000000000000000000",
+    "containerImageDigest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "amiId": "ami-00000000000000000"
+  },
+  "dependencies": {
+    "torch": "fixture",
+    "transformers": "fixture",
+    "trl": "fixture",
+    "peft": "fixture"
+  },
+  "training": {
+    "profile": "contract-fixture-v1",
+    "method": "qlora",
+    "lora": {
+      "rank": 8,
+      "alpha": 16,
+      "dropout": 0.05,
+      "targetModules": [
+        "q_proj"
+      ]
+    },
+    "hyperparameters": {
+      "fixture": true
+    }
+  },
+  "evaluation": {
+    "status": "passed",
+    "metricsFile": "eval_metrics.json",
+    "summary": {
+      "fixture": true
+    }
+  },
+  "files": {
+    "adapter_config.json": {
+      "sizeBytes": 1,
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    "adapter_model.safetensors": {
+      "sizeBytes": 1,
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    "eval_metrics.json": {
+      "sizeBytes": 1,
+      "sha256": "4444444444444444444444444444444444444444444444444444444444444444"
+    }
+  },
+  "createdAt": "2026-07-23T18:21:32-04:00"
+}

@@ -35,19 +35,25 @@ The GPU repository must not become a second business database or authorization a
 
 ## 3. Model Settings
 
-[ASSUMPTION] The initial “Qwen 7B” candidate is:
+The W0 model contract is frozen in `routeMap/contracts/w0/model-manifest.schema.json` and its
+checked example manifest:
 
 ```yaml
+modelId: qwen-7b
 modelRepo: Qwen/Qwen2.5-7B-Instruct
-modelRevision: DECISION_REQUIRED_IMMUTABLE_SHA
-tokenizerRevision: DECISION_REQUIRED_IMMUTABLE_SHA
-chatTemplateSha256: DECISION_REQUIRED
+modelRevision: a09a35458c702b33eeacc393d103063234e8bc28
+tokenizerRepo: Qwen/Qwen2.5-7B-Instruct
+tokenizerRevision: a09a35458c702b33eeacc393d103063234e8bc28
+chatTemplateCanonicalization: utf8-json-decoded-string
+chatTemplateSha256: cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f
 ```
 
 Rules:
 
 - Never deploy a floating model revision such as `main`.
 - Training and inference must consume the same model manifest.
+- The chat-template hash is calculated over the UTF-8 bytes of the JSON-decoded `chat_template`
+  string in `tokenizer_config.json`; whitespace and line endings are significant.
 - One vLLM engine serves one exact base model revision.
 - A LoRA is valid only for the base model revision recorded in its artifact manifest.
 - Base-model upgrades produce new adapters from retained paired datasets; they do not use
@@ -175,6 +181,9 @@ The Working service must support the current Backend sequence:
 POST /v1/load_lora_adapter
 POST /v1/chat/completions
 ```
+
+The frozen Version 0 request, response and error shapes are in
+`routeMap/contracts/w0/working-api.openapi.json`.
 
 The vLLM-compatible transport uses vLLM field names where compatibility requires them. New
 product-owned APIs and callbacks use camelCase.

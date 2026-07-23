@@ -1,6 +1,6 @@
 # GPU Working EC2 Design
 
-> Status: Proposed — Version 0 topology selected
+> Status: W0 contracts frozen — Version 0 topology selected
 > Initial design date: 2026-07-22
 > Runtime: vLLM + pinned Qwen 7B + per-request LoRA
 > Progress record: `GPU_WORKING_EC2_DEV_DOC.md`
@@ -84,10 +84,12 @@ replacement. The provisioning and configuration-injection mechanism is deferred;
 the required runtime contract, not a Terraform implementation. This is not a high-availability
 topology.
 
-If Version 0 uses plain HTTP inside the VPC, it must use only approved non-sensitive test data and
-must not transmit a reusable secret over that connection.
-Direct TLS on Adapter Manager, or an internal TLS-terminating load balancer, is required before
-sending real user prompts unless the security review explicitly approves another encrypted path.
+The `VLLM_BASE_URL` scheme selects HTTP or HTTPS at deployment time; the scheme is not hard-coded
+in application source, images or AMIs. Plain HTTP is permitted only for an explicitly approved,
+non-sensitive Version 0 development deployment with direct same-VPC routing, Security Group
+ingress from Backend only and no reusable bearer secret. Real user data uses HTTPS or another
+reviewed end-to-end encrypted transport. The final certificate mechanism is a W3 deployment
+decision and does not block W0 contract development.
 
 ### 4.2 Version 1 Production Boundary
 
@@ -98,20 +100,20 @@ per-request adapter contract in Section 6.1 before more than one target is enabl
 
 ## 5. Base Model
 
-[ASSUMPTION] Initial candidate:
-
-```text
-Qwen/Qwen2.5-7B-Instruct
-```
-
-Before implementation, freeze:
+The W0 model contract is frozen in `contracts/w0/model-manifest.schema.json`:
 
 ```yaml
-modelRepo: <repo>
-modelRevision: <immutable SHA>
-tokenizerRevision: <immutable SHA>
-chatTemplateSha256: <checksum>
+modelId: qwen-7b
+modelRepo: Qwen/Qwen2.5-7B-Instruct
+modelRevision: a09a35458c702b33eeacc393d103063234e8bc28
+tokenizerRepo: Qwen/Qwen2.5-7B-Instruct
+tokenizerRevision: a09a35458c702b33eeacc393d103063234e8bc28
+chatTemplateCanonicalization: utf8-json-decoded-string
+chatTemplateSha256: cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f
 ```
+
+The chat-template hash covers the UTF-8 bytes of the JSON-decoded `chat_template` string in the
+pinned `tokenizer_config.json`. Whitespace and line endings are significant.
 
 The same manifest is consumed by Training.
 
@@ -121,6 +123,9 @@ If another base model is added later, create a separate deployment/ASG/Target Gr
 ## 6. Adapter Manager Responsibilities
 
 ### 6.1 Compatible Interfaces
+
+The executable W0 API contract is `contracts/w0/working-api.openapi.json`; model, artifact and READY
+schemas and synthetic examples live beside it.
 
 Required Backend-compatible routes:
 
@@ -135,6 +140,22 @@ GET  /metrics
 
 The vLLM compatibility routes may use native vLLM request fields such as `lora_name` and
 `lora_path`. New product-owned response fields use camelCase.
+
+The Version 0 load request retains those fields and adds exact identity:
+
+| Field | Contract |
+|---|---|
+| `lora_name` | `lora-<loraId>-<first 12 characters of artifactSha256>` |
+| `lora_path` | canonical S3 artifact prefix under configured bucket/prefix |
+| `loraId` | Backend-authorized UUID |
+| `artifactVersion` | immutable prefix version |
+| `artifactSha256` | SHA-256 of the exact published `artifact_manifest.json` bytes |
+| `modelId` | `qwen-7b` |
+
+The `READY` JSON marker is written last, carries `artifactSha256` as
+`artifactManifestSha256`, and makes the prefix immutable. Backend uses the same machine
+`lora_name` as the chat-completion `model`. Adapter Manager still validates the manifest and
+derives the expected name independently.
 
 For Version 0 the current Backend sequence remains supported:
 
@@ -214,8 +235,9 @@ No Backend schema or public API change is required for Version 0. Backend integr
 to:
 
 1. set `VLLM_BASE_URL` to the Adapter Manager private DNS name, never to native vLLM;
-2. configure the internal API credential through the approved runtime-secret mechanism and use TLS
-   whenever that reusable credential is transmitted;
+2. configure the internal API credential through the approved runtime-secret mechanism only on an
+   encrypted transport; approved private-HTTP development deployments send no reusable bearer
+   secret;
 3. keep the existing load-then-chat sequence and never silently retry with the base model;
 4. allow a separate/longer cold-adapter-load timeout if measured S3 materialization exceeds the
    current generation timeout;
@@ -239,7 +261,8 @@ VLLM_API_KEY_SECRET_ID
 - In Version 0, `VLLM_BASE_URL` is the Adapter Manager private DNS URL.
 - In Version 1, the same variable points to the internal ALB URL.
 - `VLLM_API_KEY_SECRET_ID` identifies the approved Secrets Manager or SSM SecureString entry. It is
-  not the secret value.
+  not the secret value. It is required when bearer authentication is enabled and must be unset for
+  the approved `private-http-no-secret` development mode.
 
 Working runtime configuration:
 
@@ -256,7 +279,8 @@ WORKING_API_KEY_SECRET_ID
   cannot override them with an arbitrary bucket, prefix or URL.
 - `VLLM_INTERNAL_BASE_URL` points to the local/container-private vLLM endpoint.
 - `WORKING_API_KEY_SECRET_ID` identifies the runtime secret; the instance role reads the value at
-  boot or startup.
+  boot or startup. It is required when bearer authentication is enabled and must be unset for the
+  approved `private-http-no-secret` development mode.
 - Secret values must not be placed in source, AMIs, container images, ordinary environment files,
   deployment logs or Terraform state.
 
@@ -412,6 +436,8 @@ raw user files.
 
 ### 14.1 Version 0 Acceptance
 
+- W0 model, artifact, READY and OpenAPI contracts pass the local contract validator and negative
+  tests;
 - two users concurrently use distinct LoRAs without cross-use;
 - unauthorized bucket/prefix is rejected;
 - wrong base revision/rank is rejected;
@@ -451,14 +477,13 @@ Milestone status and dates are recorded only in the dev doc.
 
 ## 16. Open Decisions
 
-1. Exact Qwen repo and immutable revision.
-2. Maximum supported LoRA rank.
-3. Context/output limits.
-4. Initial production SLO and quotas.
-5. Base model cache strategy.
-6. Streaming response requirements.
-7. Final private DNS name and Version 0 transport-encryption policy.
-8. Version 0 deployment/configuration injection mechanism — deferred from the current scope.
+1. Maximum supported LoRA rank.
+2. Context/output limits.
+3. Initial production SLO and quotas.
+4. Base model cache strategy.
+5. Streaming response requirements beyond the frozen W0 pass-through field.
+6. Final private DNS name and TLS certificate mechanism for environments carrying real data.
+7. Version 0 deployment/configuration injection mechanism — deferred from the current scope.
 
 ## 17. Decision Log
 
@@ -500,3 +525,33 @@ Milestone status and dates are recorded only in the dev doc.
 - Decision: route future base models to separate deployments.
 - Reason: LoRA compatibility is tied to an exact base revision.
 - Consequence: model selection becomes a deployment-routing concern, not a dynamic adapter trick.
+
+### 2026-07-23 — Freeze the W0 model and adapter publication contracts
+
+- Decision: pin model and tokenizer to
+  `Qwen/Qwen2.5-7B-Instruct@a09a35458c702b33eeacc393d103063234e8bc28`; identify an
+  adapter with the SHA-256 of its exact manifest bytes and publish a JSON `READY` marker last.
+- Reason: Training and Working need one immutable compatibility identity, and a commit marker must
+  prove that all referenced files and checksums were committed before load.
+- Consequence: a base-model, tokenizer or chat-template change requires a new reviewed model
+  manifest and retrained adapters. Published adapter prefixes cannot be overwritten.
+
+### 2026-07-23 — Freeze the Version 0 Backend interface
+
+- Decision: retain the load-then-chat route sequence, add exact adapter identity to the load
+  request and use the derived machine LoRA name as the chat `model`.
+- Reason: Version 0 must remain Backend-compatible while preventing display-name authorization,
+  stale artifact reuse and base-model fallback.
+- Consequence: the OpenAPI contract and examples under `contracts/w0/` are the implementation
+  source of truth for W1.
+
+### 2026-07-23 — Keep transport scheme configurable
+
+- Decision: permit explicitly approved private HTTP for non-sensitive Version 0 development with
+  no reusable bearer secret; require HTTPS or another reviewed encrypted transport for real user
+  data.
+- Reason: private subnet and Security Group boundaries make HTTP useful for early integration, but
+  the application must not assume every future network path supplies equivalent encryption and
+  peer authentication.
+- Consequence: W0 is not blocked on certificate delivery. W3 must verify the selected transport,
+  authentication and certificate mechanism before real data is used.

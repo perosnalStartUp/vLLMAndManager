@@ -7,24 +7,24 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-07-22T23:11:07-04:00 |
+| Last updated | 2026-07-23T18:32:45-04:00 |
 | Phase | T0 — design and development controls |
-| Status | design documented; implementation not started |
-| Branch | `gpu_ec2_restricts` |
-| Current/base commit | `4c2c91a` |
+| Status | shared model and adapter contracts frozen; queue, dataset and callback contracts remain in progress |
+| Branch | `W0_dev` |
+| Current/base commit | `b069611` |
 | Resulting commit | `uncommitted` |
 | PR | N/A — no Git remote/PR detected |
-| Last verified environment | documentation/static validation only |
-| Last verified outcome | shared skill is valid and repository diff has no whitespace errors |
+| Last verified environment | local contract workspace; Python 3 standard library |
+| Last verified outcome | shared model/artifact validator and all 8 contract/negative tests passed |
 | AWS resources changed | none |
-| Current blocker | pair-generation method, exact model revision and cancel-read contract unresolved |
-| Next concrete step | freeze queue/dataset/artifact contracts and build a tiny deterministic fixture |
+| Current blocker | pair-generation method, dataset limits and cancel-read contract unresolved |
+| Next concrete step | freeze the remaining queue/dataset/callback contracts and build a tiny deterministic fixture |
 
 ## Milestones
 
 | ID | Milestone | Status | Started | Verified/Deployed | Evidence |
 |---|---|---|---|---|---|
-| T0 | Freeze queue/dataset/artifact/callback contracts | in progress | 2026-07-22 | — | design baseline exists; open decisions remain |
+| T0 | Freeze queue/dataset/artifact/callback contracts | in progress | 2026-07-22 | — | shared model/artifact schemas verified; queue/dataset/callback decisions remain |
 | T1 | Dataset Builder and tiny fixture | not started | — | — | — |
 | T2 | Local worker idempotency/checkpoint/callback | not started | — | — | — |
 | T3 | Real Qwen 7B train and vLLM load smoke | not started | — | — | — |
@@ -36,6 +36,7 @@
 | Environment | Model/AMI/Image | Date | Result |
 |---|---|---|---|
 | Documentation workspace | N/A | 2026-07-22 | Design/control files prepared; no runtime verification |
+| Local contract workspace | `Qwen/Qwen2.5-7B-Instruct@a09a35458c702b33eeacc393d103063234e8bc28` | 2026-07-23 | Shared model/artifact validator and 8 contract/negative tests passed |
 
 ## Development Log
 
@@ -75,6 +76,46 @@
   - Worker-visible cancel API is not implemented.
   - The files are staged for movement and are not yet installed in the target GPU repository.
 - Next step: freeze schemas and implement Dataset Builder against a tiny deterministic fixture.
+
+### 2026-07-23T18:28:55-04:00 — Adopt the verified shared W0 model and artifact contracts
+
+- Scope: shared model identity and Training-to-Working adapter publication contract; no Training
+  worker behavior changed.
+- Branch: `W0_dev`.
+- Base commit: `b069611`.
+- Resulting commit: `uncommitted`.
+- PR: N/A — no Git remote/PR detected.
+- AWS environment: none.
+- Work completed:
+  - Pinned the shared model/tokenizer revision and chat-template checksum.
+  - Added the adapter manifest and READY commit-marker schemas consumed by Training publishing and
+    Working loading.
+  - Required READY to hash the exact manifest bytes and be written last.
+  - Added shared synthetic fixtures, validator and negative compatibility/checksum tests.
+- Observable effect:
+  - Exact Qwen revision is no longer a Training open decision.
+  - Future Training artifacts have a concrete schema that Working can reject deterministically.
+  - No Dataset Builder, trainer, SQS worker, adapter, AMI or AWS resource exists yet.
+- Verification:
+  - `python3 routeMap/contracts/w0/validate_contracts.py` →
+    `W0 contract validation passed`.
+  - `python3 -m unittest discover -s routeMap/contracts/w0/tests -v` → 8 tests passed.
+  - `git diff --check` → passed with no output.
+  - Added-line credential/private-key pattern scan → no matches.
+  - Training/GPU/AWS tests: not run; no Training runtime was implemented.
+- Files/artifacts:
+  - `ai/BASE_SETTINGS.md`
+  - `ai/gpu-ec2-development/references/RESTRICTS.md`
+  - `routeMap/contracts/w0/`
+  - `routeMap/GPU_TRAINING_EC2_DESIGN.md`
+  - `routeMap/GPU_TRAINING_EC2_DEV_DOC.md`
+  - `routeMap/GPU_WORKING_EC2_DESIGN.md`
+  - `routeMap/GPU_WORKING_EC2_DEV_DOC.md`
+- Known limitations:
+  - T0 is still in progress because queue, dataset and callback contracts are not frozen.
+  - Pair generation/privacy approval and the worker-visible cancel contract remain unresolved.
+  - Fixtures are synthetic and do not represent a trained or deployable adapter.
+- Next step: freeze the remaining T0 contracts and build the deterministic Dataset Builder fixture.
 
 ## Failures and Corrections
 
