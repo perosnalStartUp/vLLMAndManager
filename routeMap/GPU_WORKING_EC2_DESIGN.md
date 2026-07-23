@@ -1,8 +1,8 @@
 # GPU Working EC2 Design
 
-> Status: Proposed — Test V1 topology selected
-> Initial design date: 2026-07-22  
-> Runtime: vLLM + pinned Qwen 7B + per-request LoRA  
+> Status: Proposed — Version 0 topology selected
+> Initial design date: 2026-07-22
+> Runtime: vLLM + pinned Qwen 7B + per-request LoRA
 > Progress record: `GPU_WORKING_EC2_DEV_DOC.md`
 
 ## 1. Purpose
@@ -11,8 +11,11 @@ Provide private AWS-hosted online inference for multiple users. Every request us
 model deployment and may select a different user-owned LoRA without starting one model process per
 user.
 
-Test V1 deliberately uses one private Working EC2 without an ALB or ASG. It validates the runtime,
+Version 0 deliberately uses one private Working EC2 without an ALB or ASG. It validates the runtime,
 LoRA loading contract and AWS integration before adding horizontal scaling.
+
+Version 1 is the first production topology. It keeps Working private and adds an internal ALB and
+ASG after the multi-instance adapter-loading contract is implemented and verified.
 
 This document records intended architecture. Completed work, test outcomes, dates, branches and PRs
 belong in `GPU_WORKING_EC2_DEV_DOC.md`.
@@ -24,8 +27,7 @@ belong in `GPU_WORKING_EC2_DEV_DOC.md`.
 - Preserve the current Backend vLLM-compatible call sequence.
 - Materialize S3 adapter artifacts safely to local vLLM paths.
 - Isolate users through Backend authorization and GPU-side artifact validation.
-- Prove the end-to-end path on one Terraform-managed private EC2 before adding a load balancer or
-  horizontal scaling.
+- Prove the end-to-end path on one private EC2 before adding a load balancer or horizontal scaling.
 - Produce traceable metrics without logging user prompts or responses.
 
 ## 3. Non-Goals
@@ -41,9 +43,9 @@ belong in `GPU_WORKING_EC2_DEV_DOC.md`.
 
 ```mermaid
 flowchart LR
-    Client["Client"] --> Backend["Backend"]
+    Client["Client"] --> Backend["Backend in private VPC network"]
     Backend --> DNS["Route 53 private DNS"]
-    DNS --> Manager["LoRA Adapter Manager on one private EC2"]
+    DNS --> Manager["Adapter Manager on one private EC2"]
     Manager -->|"GetObject"| S3["S3 adapter artifacts"]
     Manager --> Cache["Encrypted EBS cache"]
     Manager -->|"validated local path"| VLLM["vLLM + pinned base model"]
@@ -51,7 +53,7 @@ flowchart LR
     VLLM --> Metrics
 ```
 
-The single Test V1 Working instance runs:
+The single Version 0 Working instance runs:
 
 1. Adapter Manager container.
 2. vLLM container.
@@ -61,26 +63,38 @@ The single Test V1 Working instance runs:
 Backend reaches only Adapter Manager through a stable Route 53 private DNS name. vLLM listens on a
 local/container-private port and is never addressed directly by Backend.
 
-### 4.1 Test V1 Deployment Boundary
+### 4.1 Version 0 Deployment Boundary
 
-Test V1 has these explicit constraints:
+Version 0 has these explicit constraints:
 
-- exactly one Terraform-managed `aws_instance` in a private subnet;
+- Backend and Working are in private subnets in the same VPC;
+- exactly one Working EC2 instance;
 - no ALB, Target Group, Launch Template or Working ASG;
 - no public IP and no SSH;
 - a Route 53 private hosted-zone record, for example `gpu-working.dev.internal`, pointing to the
   instance private IP;
+- the private hosted zone is associated with the shared VPC and resolvable by Backend;
 - Security Group ingress to Adapter Manager only from the Backend Security Group;
 - SSM for operational access;
-- planned downtime during AMI replacement is acceptable for this test version.
+- planned downtime during instance or AMI replacement is acceptable.
 
 The private DNS record prevents Backend configuration from depending on a raw private IP.
-Terraform replaces the instance, updates the record and then runs a smoke test. This is not a
-high-availability topology.
+The deployment process updates the record and runs a post-deployment smoke test after instance
+replacement. The provisioning and configuration-injection mechanism is deferred; Version 0 defines
+the required runtime contract, not a Terraform implementation. This is not a high-availability
+topology.
 
-If Test V1 uses plain HTTP inside the VPC, it must use only approved non-sensitive test data.
+If Version 0 uses plain HTTP inside the VPC, it must use only approved non-sensitive test data and
+must not transmit a reusable secret over that connection.
 Direct TLS on Adapter Manager, or an internal TLS-terminating load balancer, is required before
 sending real user prompts unless the security review explicitly approves another encrypted path.
+
+### 4.2 Version 1 Production Boundary
+
+Version 1 keeps Backend, the internal ALB and all Working instances on private VPC paths. The
+internal ALB targets Adapter Manager only; vLLM remains local/container-private. Version 1 adds a
+Launch Template, Working ASG, Target Group and internal ALB, and it requires the atomic
+per-request adapter contract in Section 6.1 before more than one target is enabled.
 
 ## 5. Base Model
 
@@ -122,23 +136,23 @@ GET  /metrics
 The vLLM compatibility routes may use native vLLM request fields such as `lora_name` and
 `lora_path`. New product-owned response fields use camelCase.
 
-For Test V1 the current Backend sequence remains supported:
+For Version 0 the current Backend sequence remains supported:
 
 ```text
 POST /v1/load_lora_adapter
 POST /v1/chat/completions
 ```
 
-`load_lora_adapter` is a required correctness step in Test V1, not merely pre-warming. Backend must
+`load_lora_adapter` is a required correctness step in Version 0, not merely pre-warming. Backend must
 call it immediately before each generation and send both calls to the same private DNS base URL.
 Because that name resolves to exactly one instance, the two requests reach the same Adapter
 Manager. If the instance or vLLM restarts between the calls, `chat/completions` must return an
 explicit adapter-not-loaded/load failure and must never fall back to the base model.
 
 This two-request guarantee is valid only while the service has exactly one instance. Before
-introducing an ALB, ASG or any second Working target, `chat/completions` must carry a stable adapter
-descriptor and execute an idempotent local `ensureLoaded()` before invoking vLLM. At that point
-`load_lora_adapter` becomes optional pre-warming only.
+enabling Version 1, an ALB, an ASG or any second Working target, `chat/completions` must carry a
+stable adapter descriptor and execute an idempotent local `ensureLoaded()` before invoking vLLM.
+At that point `load_lora_adapter` becomes optional pre-warming only.
 
 ### 6.2 Load Sequence
 
@@ -196,17 +210,60 @@ Working is stateless with respect to product sessions:
 - Working does not store conversation history or require a session cookie.
 - Local vLLM KV cache and adapter cache are performance optimizations only.
 
-No Backend schema or public API change is required for Test V1. Backend integration work is limited
+No Backend schema or public API change is required for Version 0. Backend integration work is limited
 to:
 
 1. set `VLLM_BASE_URL` to the Adapter Manager private DNS name, never to native vLLM;
-2. configure the internal API key;
+2. configure the internal API credential through the approved runtime-secret mechanism and use TLS
+   whenever that reusable credential is transmitted;
 3. keep the existing load-then-chat sequence and never silently retry with the base model;
 4. allow a separate/longer cold-adapter-load timeout if measured S3 materialization exceeds the
    current generation timeout;
 5. add a contract test for load success, load failure, restart-between-calls and chat failure.
 
-ALB cookies or session stickiness are neither required nor used in Test V1.
+ALB cookies or session stickiness are neither required nor used in Version 0.
+
+### 7.2 Runtime Configuration Contract
+
+Addresses, AWS resource names and allowed prefixes are runtime configuration. They are not embedded
+in source code, container images or AMIs. Environment-variable names remain stable while their
+values vary by environment and version.
+
+Backend runtime configuration:
+
+```text
+VLLM_BASE_URL
+VLLM_API_KEY_SECRET_ID
+```
+
+- In Version 0, `VLLM_BASE_URL` is the Adapter Manager private DNS URL.
+- In Version 1, the same variable points to the internal ALB URL.
+- `VLLM_API_KEY_SECRET_ID` identifies the approved Secrets Manager or SSM SecureString entry. It is
+  not the secret value.
+
+Working runtime configuration:
+
+```text
+AWS_REGION
+ADAPTER_S3_BUCKET
+ADAPTER_S3_PREFIX
+MODEL_MANIFEST_S3_URI
+VLLM_INTERNAL_BASE_URL
+WORKING_API_KEY_SECRET_ID
+```
+
+- S3 bucket, prefix and manifest values come only from trusted environment configuration. A request
+  cannot override them with an arbitrary bucket, prefix or URL.
+- `VLLM_INTERNAL_BASE_URL` points to the local/container-private vLLM endpoint.
+- `WORKING_API_KEY_SECRET_ID` identifies the runtime secret; the instance role reads the value at
+  boot or startup.
+- Secret values must not be placed in source, AMIs, container images, ordinary environment files,
+  deployment logs or Terraform state.
+
+The deployment layer is responsible for making these values available to the Backend and Working
+processes. The exact injection mechanism is intentionally deferred. A later Terraform design may
+publish or connect these values, but Version 0 implementation must depend only on the stable
+environment-variable contract above.
 
 Backpressure includes:
 
@@ -234,7 +291,7 @@ Required capabilities:
 
 Also:
 
-- use an internal API key read at boot;
+- resolve internal API credentials from the configured runtime-secret identifiers at boot;
 - bound context and output tokens;
 - disable full request content logging;
 - pin the container digest;
@@ -246,7 +303,8 @@ Also:
 
 ### 9.1 Network
 
-- One private subnet selected explicitly for Test V1.
+- Backend and Working run in private subnets in the same VPC for Version 0.
+- One private subnet is selected explicitly for the Version 0 Working instance.
 - One private Route 53 DNS record pointing to the Working instance private IP.
 - No ALB, Target Group or Working ASG.
 - Instance ingress to Adapter Manager allowed only from the Backend Security Group.
@@ -262,8 +320,8 @@ Initial candidates:
 - G5 single-GPU shapes.
 - G6e single-GPU shapes.
 
-Test V1 provisions exactly one selected shape. Terraform replacement may cause planned downtime;
-automatic scale-out and failover are intentionally deferred.
+Version 0 provisions exactly one selected shape. Instance replacement may cause planned downtime;
+automatic scale-out and failover are intentionally deferred to Version 1.
 
 Run the same benchmark matrix before choosing production capacity.
 
@@ -301,12 +359,14 @@ Application code and dependencies live in immutable ECR images.
 Release flow:
 
 ```text
-tests -> image build/push -> Packer build -> temporary GPU smoke -> Terraform plan
--> approval -> replace the single Working EC2 -> update private DNS -> post-deploy smoke
+tests -> image build/push -> Packer build -> temporary GPU smoke
+-> approval -> deploy or replace the single Working EC2
+-> update private DNS/runtime configuration -> post-deploy smoke
 ```
 
-Terraform owns the Test V1 instance, Security Group, IAM profile and private DNS record. A later
-multi-instance release will introduce Launch Template, ASG, Target Group and ALB resources only
+The Version 0 provisioning and configuration-injection implementation is deferred. Its deployment
+must still preserve the private-subnet, Security Group, IAM and private-DNS boundaries in this
+document. Version 1 introduces Launch Template, ASG, Target Group and internal ALB resources only
 after the atomic per-request adapter contract in Section 6.1 is implemented and verified.
 
 ## 12. Health and Failure Behavior
@@ -330,7 +390,7 @@ On CUDA OOM or unrecoverable runtime failure, readiness fails before systemd res
 | Concurrent same adapter load | one download/load; waiters share result |
 | Corrupt cache | remove only corrupt artifact and rebuild |
 | Restart between load and chat | explicit failure; never generate with the base model |
-| Instance replacement | planned Test V1 downtime, DNS update, then cache repopulation |
+| Instance replacement | planned Version 0 downtime, DNS update, then cache repopulation |
 
 ## 13. Observability
 
@@ -350,7 +410,7 @@ raw user files.
 
 ## 14. Verification
 
-Required before production:
+### 14.1 Version 0 Acceptance
 
 - two users concurrently use distinct LoRAs without cross-use;
 - unauthorized bucket/prefix is rejected;
@@ -358,17 +418,23 @@ Required before production:
 - same adapter concurrent load is single-flight;
 - cache eviction respects in-flight references;
 - instance restart recovers automatically;
-- Terraform plan contains exactly one private Working EC2 and no ALB/ASG resources;
+- deployment contains exactly one private Working EC2 and no enabled ALB/ASG resources;
+- Backend and Working use private subnets in the same VPC;
 - Backend resolves the private DNS name and reaches Adapter Manager but cannot reach native vLLM;
+- required S3 and service addresses are supplied through the runtime environment contract;
+- configured bucket/prefix validation rejects request-supplied alternatives;
 - a restart between load and chat returns an explicit failure without base-model fallback;
-- target GPU benchmark establishes capacity and cost.
+- a real target GPU loads the pinned base model and a compatible adapter and completes one request.
 
-Before enabling more than one Working instance, additionally verify:
+### 14.2 Version 1 Production Gate
+
+Before enabling Version 1 or more than one Working instance, additionally verify:
 
 - `chat/completions` performs local idempotent `ensureLoaded()` from a stable adapter descriptor;
 - two requests in one conversation may hit different instances without changing correctness;
 - concurrent cold loads are single-flight on each instance;
 - ALB health checks and ASG rolling updates keep capacity healthy.
+- the target GPU benchmark establishes production capacity and cost.
 
 ## 15. Delivery Milestones
 
@@ -377,9 +443,9 @@ Before enabling more than one Working instance, additionally verify:
 | W0 | Freeze model/artifact/Backend contracts |
 | W1 | Adapter Manager local implementation |
 | W2 | vLLM + real test LoRA single-GPU smoke |
-| W3 | Working AMI, one private EC2 and private DNS Test V1 deployment |
+| W3 | Working AMI, one private EC2 and private DNS Version 0 deployment |
 | W4 | Multi-user isolation and benchmark |
-| W5 | Atomic adapter contract, ALB/ASG production deployment and runbook |
+| W5 | Version 1 atomic adapter contract, internal ALB/ASG deployment and runbook |
 
 Milestone status and dates are recorded only in the dev doc.
 
@@ -391,7 +457,8 @@ Milestone status and dates are recorded only in the dev doc.
 4. Initial production SLO and quotas.
 5. Base model cache strategy.
 6. Streaming response requirements.
-7. Final private DNS name and Test V1 transport-encryption policy.
+7. Final private DNS name and Version 0 transport-encryption policy.
+8. Version 0 deployment/configuration injection mechanism — deferred from the current scope.
 
 ## 17. Decision Log
 
@@ -403,10 +470,10 @@ Milestone status and dates are recorded only in the dev doc.
 - Consequence: Backend can keep its current request sequence while GPU nodes safely materialize
   adapters.
 
-### 2026-07-23 — Use one private Working EC2 without ALB for Test V1
+### 2026-07-23 — Use one private Working EC2 without ALB for Version 0
 
-- Decision: deploy exactly one private Terraform-managed Working EC2 behind Route 53 private DNS;
-  do not create a Working ALB or ASG in Test V1.
+- Decision: deploy exactly one Working EC2 in a private subnet behind Route 53 private DNS; do not
+  enable a Working ALB or ASG in Version 0.
 - Reason: the first version is an integration test for vLLM, LoRA materialization, AMI delivery and
   Backend connectivity. High availability and horizontal scaling would add routing behavior before
   the core path is verified.
@@ -414,9 +481,19 @@ Milestone status and dates are recorded only in the dev doc.
   same node. Deployment and instance failure cause downtime. Backend only needs private-DNS/API-key
   configuration, appropriate load timeout handling and explicit error handling; no schema or
   public API change is required.
-- Scale-up gate: before adding an ALB, ASG or second instance, make generation atomically call
-  local `ensureLoaded()` using an exact adapter identity. ALB stickiness may improve cache hits but
-  must never provide correctness.
+- Scale-up gate: before enabling Version 1, an ALB, an ASG or a second instance, make generation
+  atomically call local `ensureLoaded()` using an exact adapter identity. ALB stickiness may improve
+  cache hits but must never provide correctness.
+
+### 2026-07-23 — Keep runtime addresses behind stable environment names
+
+- Decision: keep the Backend Working URL, S3 bucket/prefix, model manifest URI and runtime-secret
+  identifiers behind stable environment-variable names.
+- Reason: dev, staging and prod use different AWS resource values, and neither application code nor
+  immutable images should contain environment-specific addresses.
+- Consequence: Version 0 and Version 1 keep the same configuration names while deployment supplies
+  different values. The concrete injection mechanism, including any later Terraform integration,
+  is deferred and must not put secret values in state, AMIs, images, source or logs.
 
 ### 2026-07-22 — Keep one base model per engine
 

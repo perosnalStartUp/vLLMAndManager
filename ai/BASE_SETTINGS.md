@@ -62,11 +62,17 @@ runtimeLoraLoading: enabled-behind-adapter-manager
 baseModelPerEngine: 1
 adapterSourceOfTruth: S3
 adapterLocalStorage: disposable-encrypted-EBS-cache
-networkExposure: private-internal-ALB
+networkExposure:
+  version0: private-single-instance-private-dns
+  version1: private-internal-ALB
 ```
 
 The service boundary is an Adapter Manager in front of vLLM. It materializes allowed S3 artifacts
 to local paths, validates them, coordinates concurrent loads and proxies generation requests.
+
+Version 0 runs exactly one Working instance in a private subnet in the same VPC as Backend. Backend
+calls the Adapter Manager through a private DNS name; no Working ALB or ASG is enabled. Version 1
+adds an internal ALB and ASG only after the multi-instance adapter-loading contract is verified.
 
 Candidate instance families:
 

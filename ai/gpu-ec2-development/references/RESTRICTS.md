@@ -16,7 +16,8 @@ and explain why the other is unaffected.
 
 ## 2. Working EC2 Restrictions
 
-- Put an Adapter Manager between Backend/ALB and vLLM.
+- Put an Adapter Manager between Backend and vLLM. In Version 1, the internal ALB targets only the
+  Adapter Manager.
 - Bind vLLM administration to a private local/container network.
 - Accept only configured S3 bucket/prefix combinations.
 - Download to staging, validate manifest and checksums, then atomically publish to local cache.
@@ -29,7 +30,9 @@ and explain why the other is unaffected.
 - Keep prompts/responses out of ordinary logs.
 - Benchmark before selecting vLLM memory utilization, `max-loras`, context length or concurrency.
 - Treat local EBS as disposable cache; S3 is the artifact source of truth.
-- Use readiness to remove unhealthy/OOM nodes from ALB before accepting new requests.
+- In Version 0, use readiness for deployment verification and to stop Backend from sending new
+  requests to an unready single node. In Version 1, use the same readiness signal to remove
+  unhealthy/OOM targets from the internal ALB before they accept new requests.
 
 ## 3. Training EC2 Restrictions
 
