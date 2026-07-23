@@ -1,0 +1,225 @@
+# GPU EC2 Base Settings
+
+> Shared defaults for GPU Working EC2 and GPU Training EC2 development.
+> Values marked `[DECISION REQUIRED]` must be resolved before production deployment.
+
+## 1. System Boundary
+
+The product has three execution planes:
+
+| Plane | Responsibility |
+|---|---|
+| Backend | User authorization, LoRA ownership, job orchestration, SQS submission, callback state |
+| GPU Working EC2 | Online generation with one pinned base model and per-request LoRA |
+| GPU Training EC2 | Offline dataset building, LoRA training, evaluation and artifact publishing |
+
+The GPU repository must not become a second business database or authorization authority.
+
+## 2. Shared Technology Defaults
+
+| Area | Default |
+|---|---|
+| Cloud | AWS |
+| Infrastructure | One Terraform root module and one state, split across logical `.tf` files |
+| AMI build | Packer `amazon-ebs` |
+| CI/CD identity | GitHub Actions OIDC to AWS |
+| Host base | AWS Base GPU Deep Learning AMI |
+| Container registry | Amazon ECR |
+| Host process control | systemd |
+| Operations access | AWS Systems Manager Session Manager; no SSH |
+| Logs and metrics | CloudWatch |
+| Artifact storage | Encrypted S3 |
+| Host/cache storage | Encrypted EBS |
+| Runtime secrets | AWS Secrets Manager or SSM SecureString |
+| Model artifacts | `safetensors` plus immutable manifests and checksums |
+
+## 3. Model Settings
+
+[ASSUMPTION] The initial “Qwen 7B” candidate is:
+
+```yaml
+modelRepo: Qwen/Qwen2.5-7B-Instruct
+modelRevision: DECISION_REQUIRED_IMMUTABLE_SHA
+tokenizerRevision: DECISION_REQUIRED_IMMUTABLE_SHA
+chatTemplateSha256: DECISION_REQUIRED
+```
+
+Rules:
+
+- Never deploy a floating model revision such as `main`.
+- Training and inference must consume the same model manifest.
+- One vLLM engine serves one exact base model revision.
+- A LoRA is valid only for the base model revision recorded in its artifact manifest.
+- Base-model upgrades produce new adapters from retained paired datasets; they do not use
+  compatibility shims.
+
+## 4. Working Runtime Defaults
+
+```yaml
+runtime: vLLM
+apiMode: OpenAI-compatible
+runtimeLoraLoading: enabled-behind-adapter-manager
+baseModelPerEngine: 1
+adapterSourceOfTruth: S3
+adapterLocalStorage: disposable-encrypted-EBS-cache
+networkExposure: private-internal-ALB
+```
+
+The service boundary is an Adapter Manager in front of vLLM. It materializes allowed S3 artifacts
+to local paths, validates them, coordinates concurrent loads and proxies generation requests.
+
+Candidate instance families:
+
+- G5 for the initial functional/cost benchmark.
+- G6e for additional memory/performance comparison.
+
+No instance size, concurrency, context length or vLLM memory setting is a production default until
+measured.
+
+## 5. Training Runtime Defaults
+
+```yaml
+framework:
+  - PyTorch
+  - Transformers
+  - TRL
+  - PEFT
+  - Accelerate
+  - bitsandbytes
+queue: SQS Standard Queue
+scaling: GPU Auto Scaling Group
+jobsPerSingleGpuWorker: 1
+initialCapacity:
+  min: 0
+  desired: 0
+initialPurchaseModel: On-Demand
+```
+
+QLoRA 4-bit SFT is the first candidate, not a guaranteed final choice. Compare it with BF16 LoRA
+on real data and target hardware.
+
+## 6. Shared AWS Resource Naming
+
+Use environment-qualified names:
+
+```text
+<project>-<environment>-gpu-working-*
+<project>-<environment>-gpu-training-*
+```
+
+Required environments:
+
+```text
+dev
+staging
+prod
+```
+
+Never infer the active environment from a default. Require it as an explicit Terraform/workflow
+input.
+
+## 7. S3 Layout
+
+```text
+datasets/<userId>/<datasetId>/raw.jsonl
+datasets/<userId>/<datasetId>/processed.jsonl
+datasets/<userId>/<datasetId>/dataset_manifest.json
+
+adapters/<userId>/<jobId>/<artifactVersion>/
+  adapter_config.json
+  adapter_model.safetensors
+  artifact_manifest.json
+  eval_metrics.json
+  READY
+
+training-logs/<jobId>/
+checkpoints/<jobId>/
+```
+
+Temporary uploaded source objects and durable paired datasets are different assets.
+
+## 8. Backend Integration Contract
+
+Current training queue fields:
+
+```text
+jobId
+userId
+loraId
+modelId
+datasetS3Uri
+adapterOutputPrefix
+trainingLogPrefix
+checkpointPrefix
+sourceObjectKeys
+callbackPath
+```
+
+Current terminal states:
+
+```text
+succeeded
+failed
+canceled
+```
+
+The Working service must support the current Backend sequence:
+
+```text
+POST /v1/load_lora_adapter
+POST /v1/chat/completions
+```
+
+The vLLM-compatible transport uses vLLM field names where compatibility requires them. New
+product-owned APIs and callbacks use camelCase.
+
+## 9. Terraform Layout
+
+Use one root module and one state:
+
+```text
+infra/<environment>/
+  terraform.tf
+  providers.tf
+  variables.tf
+  network.tf
+  storage_queue.tf
+  iam.tf
+  gpu_working.tf
+  gpu_training.tf
+  monitoring.tf
+  outputs.tf
+```
+
+All `.tf` files in the directory are one Terraform configuration. Do not collapse them into one
+large file unless explicitly required.
+
+Terraform is the only owner of:
+
+- Launch Templates.
+- Auto Scaling Groups.
+- ALB/Target Groups.
+- SQS/DLQ.
+- IAM roles and policies.
+- lifecycle hooks and scaling policies.
+- CloudWatch alarms created for this system.
+
+Packer produces AMI IDs. GitHub Actions passes approved AMI IDs into Terraform; it does not mutate
+Terraform-managed Launch Templates directly.
+
+## 10. Development Record Settings
+
+Development timestamps use ISO 8601 with timezone.
+
+Every material entry records:
+
+- What changed.
+- Observable effect.
+- Verification commands and outcomes.
+- Branch.
+- Commit SHA, or `uncommitted`.
+- PR number/link, or `N/A — not created`.
+- AWS environment/resources affected, or `none`.
+- Known limitations and next step.
+
+Do not mix planned work into “Completed Work.” Plans belong in milestone/next-step sections.

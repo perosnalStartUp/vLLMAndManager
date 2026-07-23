@@ -1,0 +1,7 @@
+interface:
+  display_name: "GPU EC2 Development"
+  short_description: "Develop and document AWS GPU inference and training nodes"
+  default_prompt: "Use $gpu-ec2-development to implement and document the next GPU EC2 milestone."
+
+policy:
+  allow_implicit_invocation: true

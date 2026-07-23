@@ -1,0 +1,122 @@
+# GPU EC2 Development Restrictions
+
+Read `../../LIMITS.md` first. That file defines hard boundaries; this file defines the required
+implementation behavior.
+
+## 1. Scope Routing
+
+| Changed area | Required design/dev documents |
+|---|---|
+| vLLM, Adapter Manager, inference ASG/ALB, Working AMI | Working |
+| Dataset Builder, trainer, SQS worker, Training ASG, Training AMI | Training |
+| Model manifest, artifact schema, shared IAM/network/Terraform/workflow | Both |
+
+When a file is shared but only one runtime behavior changes, update the affected service dev doc
+and explain why the other is unaffected.
+
+## 2. Working EC2 Restrictions
+
+- Put an Adapter Manager between Backend/ALB and vLLM.
+- Bind vLLM administration to a private local/container network.
+- Accept only configured S3 bucket/prefix combinations.
+- Download to staging, validate manifest and checksums, then atomically publish to local cache.
+- Validate `modelId`, model repo/revision, tokenizer revision, artifact version and LoRA rank before
+  load.
+- Coalesce concurrent loads for the same `(loraId, artifactSha256)`.
+- Use a stable machine identifier such as `lora-<uuid>-<artifactHashPrefix>`, not a display name.
+- Prevent eviction/unload while an adapter has in-flight requests.
+- Return an explicit failure if a requested adapter cannot load; do not silently remove the LoRA.
+- Keep prompts/responses out of ordinary logs.
+- Benchmark before selecting vLLM memory utilization, `max-loras`, context length or concurrency.
+- Treat local EBS as disposable cache; S3 is the artifact source of truth.
+- Use readiness to remove unhealthy/OOM nodes from ALB before accepting new requests.
+
+## 3. Training EC2 Restrictions
+
+- Treat Markdown as source material, not automatically as a final SFT dataset.
+- Freeze and retain `processed.jsonl` plus a dataset manifest before training.
+- Use assistant/completion-only loss for neutral-input → target-style-output pairs when supported.
+- Validate dataset lineage, deduplication, token lengths and train/eval separation.
+- Receive at most one job per single-GPU MVP worker.
+- Acquire idempotency by `jobId` and canonical output prefix.
+- Enable ASG scale-in protection immediately after accepting a valid job.
+- Start and maintain SQS visibility heartbeat while the job is owned.
+- Write checkpoints periodically and on termination/cancellation when safe.
+- Publish artifacts through staging and write `READY` last.
+- Send the terminal Backend callback before deleting the SQS message.
+- Clear scale-in protection only after the message is resolved safely.
+- Implement a worker-visible cancel check; a database-only cancel flag is insufficient.
+- Start with On-Demand. Add Spot only after interruption/resume tests pass.
+- Do not connect a Training worker directly to RDS.
+
+## 4. Shared Artifact Restrictions
+
+Each adapter manifest includes:
+
+- `jobId`, `userId`, `loraId`, `modelId`.
+- Base model repo/revision.
+- Tokenizer revision and chat-template checksum.
+- Dataset URI and checksum.
+- Training code commit and container digest.
+- AMI ID.
+- Dependency versions and training profile.
+- LoRA rank/alpha/dropout/target modules.
+- File sizes and SHA-256 checksums.
+- Evaluation summary and creation timestamp.
+
+Working must reject an artifact with missing or incompatible required fields.
+
+## 5. Terraform Restrictions
+
+- Keep Working and Training resources in one root module/state unless the user changes this
+  architecture explicitly.
+- Split logical resources into readable `.tf` files.
+- Require explicit environment inputs.
+- Use remote encrypted state and locking in deployed environments.
+- Do not put secret values in variables/state.
+- Use least-privilege IAM with resource/prefix conditions.
+- Model Training scale-from-zero and division-by-zero behavior explicitly.
+- Protect active training nodes from normal scale-in.
+- Do not force-refresh protected Training nodes during an AMI rollout.
+- Use instance refresh and health gates for Working rollouts.
+- Inspect a plan before apply; never infer permission to apply from a request to review or write
+  Terraform.
+
+## 6. Packer and Workflow Restrictions
+
+- Build separate Working and Training AMIs.
+- Use GitHub OIDC and separate build/deploy roles.
+- Keep application dependencies in pinned containers where possible.
+- Keep secrets and user data out of AMIs.
+- Record source AMI, Packer template commit, application image digest and output AMI ID.
+- Validate on pull requests; build/release through explicit release/manual policy.
+- Use a temporary, isolated AWS environment for GPU smoke tests.
+- Terraform deploys an approved AMI ID; Packer does not edit ASGs.
+
+## 7. Test Classification
+
+Label evidence accurately:
+
+| Label | Meaning |
+|---|---|
+| Static | format, lint, type, policy or schema checks |
+| Unit | isolated code behavior |
+| Contract | Backend/GPU payload and error compatibility |
+| Local integration | containers/fakes without real AWS GPU |
+| AWS integration | real SQS/S3/ASG/IAM behavior |
+| GPU smoke | real target GPU loads model/adapter and completes a small request/job |
+| Benchmark | controlled repeatable performance run |
+| Production verification | checks against the deployed production environment |
+
+One level does not imply another.
+
+## 8. Development Documentation Restrictions
+
+- Update dev docs in the same change as implementation.
+- Record actual timestamps with timezone.
+- Record branch and commit from Git; do not copy stale values.
+- Discover PR details through an available GitHub source; otherwise record `N/A`.
+- Link or name changed files and generated artifacts.
+- Record failures and negative results because they affect the next task.
+- Keep user data and secrets out of documentation.
+- Use design docs for intended architecture and dev docs for observed history.

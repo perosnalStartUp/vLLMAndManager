@@ -1,0 +1,403 @@
+# GPU Training EC2 Design
+
+> Status: Proposed  
+> Initial design date: 2026-07-22  
+> Runtime: SQS + GPU ASG + TRL/PEFT LoRA worker  
+> Progress record: `GPU_TRAINING_EC2_DEV_DOC.md`
+
+## 1. Purpose
+
+Build LoRA adapters from Backend-submitted jobs on ephemeral AWS GPU workers. The system must be
+idempotent, resumable, observable and safe under duplicate messages, scale-in, interruption,
+callback failure and user cancellation.
+
+This document records intended architecture. Actual work, outcomes, dates, branches and PRs belong
+in `GPU_TRAINING_EC2_DEV_DOC.md`.
+
+## 2. Goals
+
+- Consume the existing Backend SQS message contract.
+- Turn normalized Markdown/raw sources into a durable paired dataset.
+- Train a compatible LoRA against an immutable base model revision.
+- Evaluate and atomically publish a vLLM-loadable adapter.
+- Return progress and terminal state through the Backend callback.
+- Scale GPU capacity from zero without terminating active jobs.
+- Recover safely from duplicate delivery and host failure.
+
+## 3. Non-Goals
+
+- Direct Training access to the product database.
+- Full model fine-tuning for each user.
+- Treating Markdown as automatically train-ready.
+- Deleting paired datasets when deleting adapters.
+- Multi-GPU distributed training in the 7B MVP.
+- Spot-only capacity before recovery is proven.
+
+## 4. Selected Stack
+
+| Layer | Selection |
+|---|---|
+| Worker | Python container managed by systemd |
+| Training | PyTorch + Transformers + TRL `SFTTrainer` |
+| Adapter | PEFT |
+| Quantization candidate | bitsandbytes QLoRA 4-bit |
+| Device/config | Accelerate |
+| Dataset | JSONL + Hugging Face Datasets |
+| Artifact | safetensors |
+| Queue | SQS Standard Queue + DLQ |
+| Capacity | GPU Auto Scaling Group |
+| Storage | Encrypted S3 + encrypted EBS scratch |
+| Status | Authenticated Backend callback |
+
+Pin a tested compatible dependency lock and container digest. Do not use `latest`.
+
+## 5. Input Contract
+
+The current SQS message contains:
+
+```json
+{
+  "jobId": "uuid",
+  "userId": "uuid",
+  "loraId": "uuid",
+  "modelId": "qwen-7b",
+  "datasetS3Uri": "s3://.../processed.jsonl",
+  "adapterOutputPrefix": "s3://.../adapters/...",
+  "trainingLogPrefix": "s3://.../training-logs/...",
+  "checkpointPrefix": "s3://.../checkpoints/...",
+  "sourceObjectKeys": ["..."],
+  "callbackPath": "/api/v1/internal/training-jobs/<jobId>/status"
+}
+```
+
+Validate schema, model allowlist and all S3 prefixes before taking ownership.
+
+## 6. Data Pipeline
+
+Markdown is normalized source material. The trainable asset is a versioned pair dataset:
+
+```json
+{
+  "messages": [
+    {
+      "role": "system",
+      "content": "Rewrite without inventing facts."
+    },
+    {
+      "role": "user",
+      "content": "neutral input"
+    },
+    {
+      "role": "assistant",
+      "content": "target user-style output"
+    }
+  ],
+  "pairId": "stable-id",
+  "sourceId": "source-id",
+  "datasetVersion": "v1"
+}
+```
+
+Dataset Builder:
+
+1. Download and checksum sources.
+2. Normalize Markdown and encoding.
+3. Remove document/paragraph duplication and template noise.
+4. Chunk by pinned tokenizer token count.
+5. Retain source/chunk lineage.
+6. Produce `raw.jsonl`.
+7. Build neutral-input → target-style-output pairs.
+8. Filter/deduplicate/validate pairs.
+9. Split train/eval by source to reduce leakage.
+10. Publish `processed.jsonl`, manifest and quality report.
+
+The pair-building method requires explicit product/privacy approval. Closed-source models may be
+used only in an approved offline synthesis step, never in live inference.
+
+## 7. Training Profile
+
+Initial candidate:
+
+```yaml
+profile: qwen-7b-qlora-v1
+loadIn4Bit: true
+computeDtype: bfloat16
+targetModules: all-linear
+assistantOnlyLoss: true
+```
+
+Rank, alpha, dropout, learning rate, epochs, packing, sequence length and target modules are
+experiment settings, not defaults. Record all of them in the artifact manifest.
+
+Compare QLoRA with BF16 LoRA on target data/hardware. Ensure exported adapters load in the exact
+Working vLLM version.
+
+## 8. Worker Ownership State Machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> Polling
+    Polling --> Validating: receive one message
+    Validating --> Protected: acquire jobId ownership
+    Protected --> Dataset: callback running + heartbeat
+    Dataset --> Training
+    Training --> Evaluating
+    Evaluating --> Publishing
+    Publishing --> Callback
+    Callback --> DeleteMessage: terminal accepted
+    DeleteMessage --> ReleaseProtection
+    ReleaseProtection --> Polling
+
+    Dataset --> RecoverableExit: cancel/error/termination
+    Training --> RecoverableExit: cancel/error/termination
+    Evaluating --> RecoverableExit: failure
+    Publishing --> RecoverableExit: failure
+    RecoverableExit --> CallbackOrRedelivery
+    CallbackOrRedelivery --> ReleaseProtection
+```
+
+Public job states stay:
+
+```text
+queued
+running
+succeeded
+failed
+canceled
+```
+
+Internal stages are metrics/log fields, not new public states.
+
+## 9. SQS Correctness
+
+SQS Standard Queue is at-least-once:
+
+- `jobId` is the idempotency key.
+- Output prefixes are canonical.
+- Upload into staging; write `READY` last.
+- A duplicate after success verifies the manifest, replays an idempotent callback and deletes the
+  message without retraining.
+
+Worker behavior:
+
+- long poll;
+- receive one message;
+- extend visibility through heartbeat;
+- stop committing final output if ownership/heartbeat is lost;
+- delete only after artifact commit and accepted terminal callback;
+- use DLQ/redrive after configured failed receives.
+
+Jobs that may exceed SQS's maximum ownership window require checkpointed segmentation or a
+different explicit orchestration decision.
+
+## 10. ASG Protection and Scaling
+
+Training ASG begins with:
+
+```text
+min = 0
+desired = 0
+max = environment configuration
+```
+
+Scale out using backlog per in-service instance, with explicit zero-instance handling and measured
+instance warmup.
+
+After a valid message is accepted:
+
+1. Set instance scale-in protection.
+2. Start visibility heartbeat.
+3. Process one job.
+4. Resolve callback/message.
+5. Clear protection.
+
+Scale-in protection does not cover host failure, health replacement, forced termination or Spot
+interruption. Checkpoint/resume and idempotency remain mandatory.
+
+Use an ASG lifecycle hook and SIGTERM handling to:
+
+- stop polling;
+- checkpoint safely;
+- upload state/logs;
+- allow message redelivery;
+- complete lifecycle action.
+
+## 11. Cancellation
+
+The worker needs a readable cancellation signal. Recommended Backend endpoint:
+
+```text
+GET /api/v1/internal/training-jobs/{jobId}
+```
+
+The worker checks cancellation during visibility/checkpoint heartbeat.
+
+On cancellation:
+
+1. Stop at a safe batch boundary.
+2. Publish final logs and optional checkpoint according to retention policy.
+3. Callback `canceled`.
+4. Delete the message only after Backend accepts the terminal state.
+5. Clear scale-in protection.
+
+A database-only cancel update without a worker check is incomplete.
+
+## 12. Artifact Publication
+
+Final adapter directory:
+
+```text
+adapter_config.json
+adapter_model.safetensors
+artifact_manifest.json
+eval_metrics.json
+READY
+```
+
+Manifest includes:
+
+- job/user/lora/model IDs;
+- exact base and tokenizer revisions;
+- chat-template checksum;
+- dataset URI/checksum;
+- code commit, container digest and AMI ID;
+- training profile and dependency versions;
+- hyperparameters and LoRA config;
+- metrics;
+- file sizes/checksums;
+- timestamp.
+
+Working rejects missing, damaged or incompatible manifests.
+
+## 13. Evaluation Gate
+
+A job is not successful merely because the training loop exits.
+
+Before `READY`:
+
+- PEFT reload succeeds.
+- Adapter files/checksums are valid.
+- Eval values are finite.
+- Fixed style smoke prompts return non-empty output.
+- Adapter loads in a runtime matching production vLLM.
+- Basic leakage/regression checks complete.
+
+Quality thresholds evolve with product evaluation, but corrupt/incompatible artifacts never become
+successful.
+
+## 14. AWS Infrastructure
+
+- Private subnet, no public IP, no SSH.
+- SSM for operations.
+- Encrypted EBS scratch/cache.
+- S3 prefixes for source/dataset/adapter/log/checkpoint.
+- Training SQS and DLQ.
+- GPU ASG, lifecycle hook and scaling policy.
+- CloudWatch logs, metrics, dashboard and alarms.
+
+Initial capacity uses On-Demand. Spot is introduced only after interruption/resume verification.
+
+## 15. IAM
+
+Training role may receive narrowly scoped:
+
+- SQS receive/delete/change-visibility/get-attributes.
+- S3 read source/dataset and write dataset/adapter/log/checkpoint prefixes.
+- required KMS access.
+- `SetInstanceProtection` for its Training ASG.
+- callback secret read.
+- ECR pull, CloudWatch write and SSM.
+
+It does not receive RDS credentials or Working ASG permissions.
+
+## 16. AMI and Release
+
+Packer builds a separate Training AMI containing the stable GPU host layer, Docker/NVIDIA runtime,
+SSM/CloudWatch agents and systemd worker unit.
+
+Training dependencies live in a pinned container.
+
+Release flow:
+
+```text
+unit/contract/tiny-model tests -> image build/push -> Packer build
+-> isolated SQS/S3/GPU smoke -> Terraform plan -> approval -> apply
+```
+
+Updating the Launch Template affects new workers. Do not force-terminate a protected worker to
+adopt a new AMI.
+
+## 17. Observability
+
+Metrics:
+
+- SQS visible/not-visible/oldest age/DLQ.
+- desired/in-service/protected workers.
+- startup/ready time.
+- job stage duration and attempts.
+- heartbeat/callback/checkpoint failures.
+- GPU utilization/memory and OOM.
+- loss/steps per second/NaN.
+- dataset example/filter/duplicate counts.
+- terminal outcome counts.
+
+Logs include IDs, stages and errors, not raw training contents or secrets.
+
+## 18. Verification
+
+Required failure drills:
+
+- duplicate message;
+- process kill and instance reboot;
+- visibility heartbeat failure;
+- callback outage;
+- partial S3 upload;
+- ASG scale-in attempt;
+- cancellation;
+- invalid dataset/model/artifact;
+- Spot interruption before enabling Spot capacity.
+
+Required end-to-end result:
+
+```text
+Backend job -> SQS -> scale from zero -> dataset -> train -> evaluate
+-> atomic artifact -> callback -> Working vLLM loads adapter
+```
+
+## 19. Delivery Milestones
+
+| Milestone | Outcome |
+|---|---|
+| T0 | Freeze queue/dataset/artifact/callback contracts |
+| T1 | Dataset Builder and tiny fixture |
+| T2 | Local worker idempotency/checkpoint/callback |
+| T3 | Real Qwen 7B single-GPU train and vLLM load |
+| T4 | Training AMI, SQS/ASG protection and scale-from-zero |
+| T5 | Failure drills, observability and production runbook |
+
+Milestone status and dates are recorded only in the dev doc.
+
+## 20. Open Decisions
+
+1. Pair-generation method and privacy approval.
+2. Exact Qwen revision.
+3. QLoRA versus BF16 profile.
+4. Dataset/job upper bounds.
+5. Checkpoint retention.
+6. Spot policy.
+7. Cancel query contract.
+
+## 21. Decision Log
+
+### 2026-07-22 — Separate Dataset Builder from Trainer
+
+- Decision: Markdown/raw sources are transformed into a retained paired dataset before training.
+- Reason: normalized documents alone do not reliably express neutral-input → user-style-output.
+- Consequence: `processed.jsonl` and its manifest become durable reproducibility assets.
+
+### 2026-07-22 — Use SQS ownership heartbeat plus ASG protection
+
+- Decision: combine idempotency, visibility heartbeat, scale-in protection, lifecycle hooks and
+  checkpointing.
+- Reason: no single mechanism protects against duplicate delivery and every termination mode.
+- Consequence: message deletion happens only after artifact commit and accepted terminal callback.
