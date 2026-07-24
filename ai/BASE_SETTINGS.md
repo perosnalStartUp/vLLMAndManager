@@ -150,6 +150,11 @@ checkpoints/<jobId>/
 
 Temporary uploaded source objects and durable paired datasets are different assets.
 
+`adapterOutputPrefix` in the training message is the job parent ending at `<jobId>/`. Training
+chooses `<artifactVersion>`, publishes the complete immutable child directory, and returns that
+exact directory plus the exact-manifest-byte SHA-256 to Backend. One URI identifies the directory;
+JSON and safetensors do not receive separate database paths.
+
 ## 8. Backend Integration Contract
 
 Current training queue fields:
@@ -174,6 +179,22 @@ succeeded
 failed
 canceled
 ```
+
+A successful Training callback carries:
+
+```text
+adapterS3Uri
+artifactVersion
+artifactSha256
+```
+
+`adapterS3Uri` must equal
+`s3://<configured-bucket>/adapters/<userId>/<jobId>/<artifactVersion>/`.
+`artifactSha256` is the lowercase SHA-256 of the exact final `artifact_manifest.json` bytes.
+
+If the shared bucket uses S3 Versioning, request-time Backend prefix deletion creates delete
+markers. Terraform must define explicit reviewed retention/expiration for noncurrent adapter
+versions and expired delete markers; it must not apply adapter cleanup policy to durable datasets.
 
 The Working service must support the current Backend sequence:
 

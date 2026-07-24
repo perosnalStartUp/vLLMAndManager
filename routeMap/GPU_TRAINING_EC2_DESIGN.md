@@ -72,6 +72,16 @@ The current SQS message contains:
 
 Validate schema, model allowlist and all S3 prefixes before taking ownership.
 
+`adapterOutputPrefix` is the canonical **job parent**:
+
+```text
+s3://<bucket>/adapters/<userId>/<jobId>/
+```
+
+It is not a final Artifact URI and never names an individual file. The worker selects a validated
+`artifactVersion`, publishes beneath the immutable child
+`<adapterOutputPrefix>/<artifactVersion>/`, and returns that exact child identity to Backend.
+
 ## 6. Data Pipeline
 
 Markdown is normalized source material. The trainable asset is a versioned pair dataset:
@@ -263,10 +273,36 @@ eval_metrics.json
 READY
 ```
 
-Upload the referenced files and the final `artifact_manifest.json`, then calculate SHA-256 over the
-exact manifest bytes and write the JSON `READY` marker last. That
+Export to a private temporary directory using PEFT `save_pretrained(..., safe_serialization=True)`.
+Fail publication unless `adapter_config.json` and `adapter_model.safetensors` exist, reload
+successfully, and match the intended base model and LoRA settings. Add `eval_metrics.json` and the
+final manifest to form one complete directory; there is no independent DB path for either PEFT
+file.
+
+The final remote prefix is:
+
+```text
+s3://<bucket>/adapters/<userId>/<jobId>/<artifactVersion>/
+```
+
+Upload the payloads and final `artifact_manifest.json`, then calculate SHA-256 over the exact
+manifest bytes and write the JSON `READY` marker last. That
 `artifactManifestSha256` becomes the Working load/cache `artifactSha256`. The prefix is immutable
 after `READY` is visible.
+
+Only after `READY` is readable and verified may the worker send a successful callback:
+
+```json
+{
+  "status": "succeeded",
+  "adapterS3Uri": "s3://<bucket>/adapters/<userId>/<jobId>/<artifactVersion>/",
+  "artifactVersion": "<artifactVersion>",
+  "artifactSha256": "<sha256-of-exact-artifact_manifest.json-bytes>"
+}
+```
+
+A duplicate delivery verifies the existing `READY`/manifest/files and replays the exact same
+callback. It must not mint a different version for the same already-committed job outcome.
 
 Manifest includes:
 
@@ -282,6 +318,11 @@ Manifest includes:
 - timestamp.
 
 Working rejects missing, damaged or incompatible manifests.
+
+Incomplete staging/version prefixes without a valid `READY` never become successful and are cleaned
+by an explicit worker recovery/lifecycle policy. Once `READY` exists, Training never mutates or
+deletes that version. Product deletion is owned by Backend's validated exact-prefix cleanup; it
+never gives Training permission to delete the durable paired dataset.
 
 ## 13. Evaluation Gate
 
@@ -305,6 +346,8 @@ successful.
 - SSM for operations.
 - Encrypted EBS scratch/cache.
 - S3 prefixes for source/dataset/adapter/log/checkpoint.
+- Explicit S3 Versioning lifecycle for noncurrent adapter versions and expired delete markers,
+  scoped so durable dataset retention is unaffected.
 - Training SQS and DLQ.
 - GPU ASG, lifecycle hook and scaling policy.
 - CloudWatch logs, metrics, dashboard and alarms.
@@ -424,3 +467,15 @@ Milestone status and dates are recorded only in the dev doc.
   tokenizer, chat template, provenance, LoRA settings, files and checksums.
 - Consequence: the exact Qwen revision is no longer a Training open decision. T0 still must freeze
   the queue, dataset and callback contracts before it is complete.
+
+### 2026-07-23 — Publish and callback one complete immutable adapter directory
+
+- Decision: treat the SQS `adapterOutputPrefix` as a job parent, export PEFT config and safetensors
+  together under a selected `artifactVersion`, publish `READY` last, and callback the exact final
+  directory URI, version and manifest-byte SHA-256.
+- Reason: JSON configuration and safetensors weights are one loadable LoRA unit; separate DB paths
+  would permit mismatched versions and would duplicate information already committed by the
+  manifest.
+- Consequence: a successful callback cannot occur until the whole directory is verified. Backend
+  stores one URI plus immutable identity, Working materializes the directory, and only Backend owns
+  product-driven exact-prefix deletion. Durable datasets remain untouched.

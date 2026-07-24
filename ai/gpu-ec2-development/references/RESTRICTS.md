@@ -46,6 +46,10 @@ and explain why the other is unaffected.
 - Start and maintain SQS visibility heartbeat while the job is owned.
 - Write checkpoints periodically and on termination/cancellation when safe.
 - Publish artifacts through staging and write `READY` last.
+- Treat `adapterOutputPrefix` as a job parent. Publish only beneath its selected immutable
+  `artifactVersion` child and callback the exact child URI, version and manifest-byte SHA-256.
+- Export with PEFT safe serialization and fail unless both `adapter_config.json` and
+  `adapter_model.safetensors` are present and covered by the manifest.
 - Send the terminal Backend callback before deleting the SQS message.
 - Clear scale-in protection only after the message is resolved safely.
 - Implement a worker-visible cancel check; a database-only cancel flag is insufficient.
@@ -78,6 +82,11 @@ exact published `artifact_manifest.json` bytes and becomes the load/cache `artif
 Published prefixes are immutable after `READY` is visible.
 
 Working must reject an artifact with missing or incompatible required fields.
+
+One canonical URI names the complete adapter directory. Working downloads the manifest-allowlisted
+directory and gives vLLM a local directory path; neither GPU service invents separate database
+paths for JSON and safetensors. Working has no S3 delete permission. Backend adapter cleanup may
+delete only the validated exact version prefix and must never delete a durable dataset prefix.
 
 ## 5. Terraform Restrictions
 

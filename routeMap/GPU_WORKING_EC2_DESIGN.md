@@ -146,7 +146,7 @@ The Version 0 load request retains those fields and adds exact identity:
 | Field | Contract |
 |---|---|
 | `lora_name` | `lora-<loraId>-<first 12 characters of artifactSha256>` |
-| `lora_path` | canonical S3 artifact prefix under configured bucket/prefix |
+| `lora_path` | canonical immutable S3 **directory prefix** under the configured bucket/prefix; never an individual JSON or safetensors object |
 | `loraId` | Backend-authorized UUID |
 | `artifactVersion` | immutable prefix version |
 | `artifactSha256` | SHA-256 of the exact published `artifact_manifest.json` bytes |
@@ -183,11 +183,14 @@ At that point `load_lora_adapter` becomes optional pre-warming only.
 4. Acquire a per-artifact single-flight lock.
 5. Reuse a complete local cache entry if its checksum is valid.
 6. Otherwise download into a random staging directory.
-7. Validate file allowlist, sizes, manifest and SHA-256.
-8. Validate base model/tokenizer/chat-template compatibility and LoRA rank.
-9. Atomically rename staging into the final cache path.
-10. Call vLLM runtime load with the local absolute path.
-11. Return success only after vLLM accepts the adapter.
+7. Require `adapter_config.json`, `adapter_model.safetensors`, `eval_metrics.json`,
+   `artifact_manifest.json`, and `READY`; download only manifest-allowlisted files.
+8. Validate file allowlist, sizes, per-file SHA-256, the exact manifest-byte SHA-256, and the
+   `READY` commit marker.
+9. Validate base model/tokenizer/chat-template compatibility and LoRA rank.
+10. Atomically rename the complete staging directory into the final cache path.
+11. Call vLLM runtime load with that local absolute **directory** path.
+12. Return success only after vLLM accepts the adapter.
 
 Recommended machine name:
 
@@ -201,11 +204,31 @@ lora-<loraUuid>-<artifactSha256Prefix>
 /var/lib/personal-lora/
   model/model-manifest.json
   adapters/<loraId>/<artifactSha256>/
+    adapter_config.json
+    adapter_model.safetensors
+    eval_metrics.json
+    artifact_manifest.json
+    READY
   staging/<randomId>/
 ```
 
 Adapter eviction uses LRU plus in-flight reference counts. Never unload or delete an adapter used by
 an active request.
+
+### 6.4 Durable Artifact Deletion Boundary
+
+Working never deletes S3 artifacts and its IAM role has no adapter-delete permission. When Backend
+soft-deletes a style/version, Backend removes only the exact validated immutable version prefix
+through its retryable cleanup outbox.
+
+An adapter already loaded or cached locally may physically remain until unload/eviction or instance
+replacement, but it cannot be selected because Backend remains authoritative for ownership and
+deleted status. A future cold load after S3 cleanup fails explicitly; it must never fall back to the
+base model. Dataset prefixes are not adapter cleanup targets.
+
+If S3 Versioning is enabled, Backend request-time deletion removes the current namespace through
+delete markers; reviewed Terraform lifecycle rules own noncurrent adapter-version and expired
+delete-marker retention. Working remains read-only and does not participate.
 
 ## 7. Request Path and Multi-Tenancy
 
@@ -272,15 +295,36 @@ ADAPTER_S3_BUCKET
 ADAPTER_S3_PREFIX
 MODEL_MANIFEST_S3_URI
 VLLM_INTERNAL_BASE_URL
+WORKING_AUTH_MODE
 WORKING_API_KEY_SECRET_ID
+WORKING_W0_CONTRACT_ROOT
+WORKING_CACHE_ROOT
+WORKING_MAX_LORA_RANK
+WORKING_MAX_MANIFEST_BYTES
+WORKING_MAX_ARTIFACT_BYTES
+WORKING_MAX_CACHE_BYTES
+WORKING_MAX_OUTPUT_TOKENS
+WORKING_REQUEST_CONCURRENCY
+WORKING_REQUEST_QUEUE_LIMIT
+WORKING_LOAD_CONCURRENCY
+WORKING_DOWNLOAD_TIMEOUT_SECONDS
+WORKING_VLLM_TIMEOUT_SECONDS
+WORKING_DISK_FATAL_FREE_BYTES
 ```
 
 - S3 bucket, prefix and manifest values come only from trusted environment configuration. A request
   cannot override them with an arbitrary bucket, prefix or URL.
 - `VLLM_INTERNAL_BASE_URL` points to the local/container-private vLLM endpoint.
+- `WORKING_AUTH_MODE` is explicitly `private-http-no-secret` or `https-bearer`. The former rejects
+  any reusable credential; the latter requires HTTPS and a runtime-resolved credential.
 - `WORKING_API_KEY_SECRET_ID` identifies the runtime secret; the instance role reads the value at
   boot or startup. It is required when bearer authentication is enabled and must be unset for the
   approved `private-http-no-secret` development mode.
+- `WORKING_W0_CONTRACT_ROOT` points to the immutable W0 contract package copied into the
+  application runtime. `WORKING_CACHE_ROOT` points to the disposable encrypted-EBS cache.
+- Rank, byte, cache, output, concurrency, queue, timeout and disk-threshold variables are mandatory
+  safety inputs. Source code supplies no production values; deployment must set them explicitly,
+  and measured W2/W4 evidence is required before promoting production values.
 - Secret values must not be placed in source, AMIs, container images, ordinary environment files,
   deployment logs or Terraform state.
 
@@ -300,6 +344,12 @@ Backpressure includes:
 
 No capacity value is final until benchmarked.
 
+The W1 Version 0 implementation runs exactly one Adapter Manager process (`workers=1`) on the
+single Working instance. Its adapter registry, single-flight coordination and in-flight references
+are process-local. Async request concurrency remains configurable and bounded. Starting multiple
+Adapter Manager processes against one vLLM runtime is unsupported because it would split the
+correctness state.
+
 ## 8. vLLM Configuration
 
 Required capabilities:
@@ -311,10 +361,13 @@ Required capabilities:
 --max-lora-rank <shared training limit>
 --gpu-memory-utilization <benchmarked>
 --served-model-name <pinned deployment name>
+VLLM_ALLOW_RUNTIME_LORA_UPDATING=True
 ```
 
 Also:
 
+- bind runtime LoRA administration only to the local/container-private network reached by Adapter
+  Manager;
 - resolve internal API credentials from the configured runtime-secret identifiers at boot;
 - bound context and output tokens;
 - disable full request content logging;
@@ -413,6 +466,7 @@ On CUDA OOM or unrecoverable runtime failure, readiness fails before systemd res
 | Base revision mismatch | permanent compatibility error |
 | Concurrent same adapter load | one download/load; waiters share result |
 | Corrupt cache | remove only corrupt artifact and rebuild |
+| Manager restart while vLLM survives | unload dynamic adapters not represented by the new empty registry before becoming ready |
 | Restart between load and chat | explicit failure; never generate with the base model |
 | Instance replacement | planned Version 0 downtime, DNS update, then cache repopulation |
 
@@ -555,3 +609,28 @@ Milestone status and dates are recorded only in the dev doc.
   peer authentication.
 - Consequence: W0 is not blocked on certificate delivery. W3 must verify the selected transport,
   authentication and certificate mechanism before real data is used.
+
+### 2026-07-23 — Make W1 safety limits explicit and keep one Manager process
+
+- Decision: require explicit W1 runtime inputs for authentication mode, frozen-contract location,
+  cache location, LoRA rank, artifact/cache bytes, output bound, concurrency, queue depth, timeouts
+  and fatal disk space; run one async Adapter Manager process per Working instance.
+- Reason: unmeasured capacity values cannot become production defaults, and the Version 0 registry,
+  single-flight locks and in-flight leases must share one correctness state.
+- Consequence: deployment must provide every safety value and configure `workers=1`. W2/W4
+  measurements may change values without changing names. A future multi-process implementation
+  would require an explicit shared coordination design; adding more Working instances still
+  requires the Version 1 atomic per-request adapter contract. On Manager startup, dynamic adapters
+  left in a surviving vLLM process are unloaded before readiness because the new process has no
+  trusted registry entry or in-flight reference state for them.
+
+### 2026-07-23 — Treat one immutable directory as the adapter artifact
+
+- Decision: Backend supplies one canonical version-directory URI plus `artifactVersion` and the
+  exact-manifest-byte `artifactSha256`; Adapter Manager reconstructs that whole directory locally
+  and gives vLLM only the local directory path.
+- Reason: PEFT/vLLM adapters require coordinated config and weight files, while a single DB URI
+  remains sufficient when it identifies their immutable directory and verified manifest.
+- Consequence: Working requires config, safetensors, metrics, manifest and `READY`; it does not
+  accept a file URI or delete S3. Backend deletion removes the exact remote version prefix, while
+  local cache lifetime remains a non-authoritative performance concern.

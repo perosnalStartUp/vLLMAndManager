@@ -7,25 +7,25 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-07-23T18:32:45-04:00 |
-| Phase | W0 — contract freeze |
-| Status | model, artifact, READY and Backend API contracts implemented and locally verified; W1 runtime not started |
-| Branch | `W0_dev` |
-| Current/base commit | `b069611` |
+| Last updated | 2026-07-23T20:13:30-04:00 |
+| Phase | W1 — Adapter Manager local implementation |
+| Status | W1 local implementation verified; real vLLM/GPU smoke remains W2 |
+| Branch | `W1_dev` |
+| Current/base commit | `bb5827f` |
 | Resulting commit | `uncommitted` |
 | PR | N/A — no Git remote/PR detected |
-| Last verified environment | local documentation workspace; Python 3 standard library |
-| Last verified outcome | W0 validator passed and all 8 contract/negative tests passed |
+| Last verified environment | local `appDev`; Python 3.11.14; CPU filesystem and in-process S3/vLLM fakes |
+| Last verified outcome | directory Artifact contract synchronized; Ruff/mypy passed, all 41 Adapter Manager tests and all 8 W0 regressions passed; one TestClient deprecation warning |
 | AWS resources changed | none |
-| Current blocker | none for W0; no Adapter Manager runtime exists yet |
-| Next concrete step | start W1 by scaffolding Adapter Manager request validation and artifact materialization |
+| Current blocker | no W1 code blocker; real vLLM, GPU, AWS S3 and Backend integration remain outside current local evidence |
+| Next concrete step | start W2 on the approved target GPU with pinned vLLM/base-model inputs and a real test LoRA |
 
 ## Milestones
 
 | ID | Milestone | Status | Started | Verified/Deployed | Evidence |
 |---|---|---|---|---|---|
 | W0 | Freeze model/artifact/Backend contracts | verified | 2026-07-22 | 2026-07-23 | schemas, OpenAPI, fixtures, validator and 8 contract/negative tests pass |
-| W1 | Adapter Manager local implementation | not started | — | — | — |
+| W1 | Adapter Manager local implementation | verified | 2026-07-23 | 2026-07-23 | Ruff/mypy pass; 41 local tests and 8 W0 regression tests pass; real GPU/AWS intentionally deferred |
 | W2 | vLLM + real test LoRA GPU smoke | not started | — | — | — |
 | W3 | Version 0 Working AMI, one private EC2 and private DNS | not started | — | — | — |
 | W4 | Multi-user isolation and capacity benchmark | not started | — | — | — |
@@ -39,6 +39,8 @@
 | Documentation workspace | N/A | 2026-07-23 | Test V1 no-ALB design consistency check passed |
 | Documentation workspace | N/A | 2026-07-23 | Version 0/1 terminology, network and runtime configuration contract checked |
 | Local contract workspace | `Qwen/Qwen2.5-7B-Instruct@a09a35458c702b33eeacc393d103063234e8bc28` | 2026-07-23 | W0 validator and 8 contract/negative tests passed; no GPU/AWS runtime tested |
+| Local Adapter Manager (`appDev`) | Python 3.11.14; CPU fakes | 2026-07-23 | Ruff and strict mypy passed; 18 unit/contract/local integration tests passed; no real vLLM/GPU/AWS |
+| Local Adapter Manager (`appDev`) | Python 3.11.14; CPU fakes | 2026-07-23 | W1-E complete: Ruff and strict mypy passed; 41 unit/contract/local integration tests plus 8 W0 regressions passed; no real vLLM/GPU/AWS |
 
 ## Development Log
 
@@ -202,9 +204,195 @@
 - Next step: scaffold W1 Adapter Manager parsing, prefix validation, manifest verification and
   explicit no-fallback error behavior against these contracts.
 
+### 2026-07-23T19:13:50-04:00 — Implement and locally verify W1-A through W1-D
+
+- Scope: Working Adapter Manager local runtime only; the frozen shared W0 schemas and Training
+  runtime behavior are unchanged.
+- Branch: `W1_dev`.
+- Base commit: `bb5827f`.
+- Resulting commit: `uncommitted`.
+- PR: N/A — no Git remote/PR detected.
+- AWS environment: none.
+- Work completed:
+  - Added a pinned Python Adapter Manager package isolated under
+    `services/working/adapter_manager/`.
+  - Added fail-closed runtime configuration with explicit S3, cache, rank, size, concurrency,
+    timeout, transport and secret-identifier inputs.
+  - Implemented frozen W0 request models, stable error mapping, model/artifact/READY JSON Schema
+    validation and exact model/tokenizer/chat-template compatibility checks.
+  - Implemented canonical S3-prefix enforcement, bounded streaming downloads, file size/SHA-256
+    verification, adapter-config consistency checks and structural safetensors validation.
+  - Implemented staging cleanup, fsync and atomic cache publication, corrupt-cache rebuild,
+    process-local single-flight loads, full-hash collision detection, in-flight leases, safe
+    unload and LRU eviction protection.
+  - Implemented private vLLM load/unload/model-list integration, non-streaming and streaming chat
+    proxying, explicit restart/no-fallback behavior, readiness, bearer/no-secret auth modes,
+    bounded admission and Prometheus text metrics.
+- Observable effect:
+  - A local Adapter Manager application factory now exposes the six W0 routes and can complete
+    load/chat/unload flows against deterministic S3/vLLM fakes.
+  - No container image, model weight, AMI, Terraform, Backend code or AWS resource was created or
+    changed.
+- Verification:
+  - `conda run -n appDev ruff format services/working/adapter_manager` → 22 files unchanged.
+  - `conda run -n appDev ruff check services/working/adapter_manager` → passed.
+  - `PYTHONPATH=services/working/adapter_manager/src conda run -n appDev mypy --config-file
+    services/working/adapter_manager/pyproject.toml services/working/adapter_manager/src` →
+    strict mypy passed for 17 source files.
+  - `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=services/working/adapter_manager/src conda run -n
+    appDev pytest -q services/working/adapter_manager/tests` → 18 tests passed; one Starlette
+    TestClient/httpx deprecation warning.
+  - GPU/AWS/Backend integration: not run; W1-E local boundary testing is still in progress and
+    W2 owns the real target-GPU smoke.
+- Files/artifacts:
+  - `services/working/adapter_manager/`
+  - `routeMap/GPU_WORKING_EC2_DEV_DOC.md`
+- Known limitations:
+  - S3 and vLLM evidence currently uses in-process fakes; no real AWS credentials, user data or
+    model artifacts were used.
+  - No application container was built and no dependency/image digest exists.
+  - The FastAPI TestClient path emits one upstream deprecation warning; runtime HTTPX usage is not
+    affected by that test-only warning.
+  - Production rank, byte, concurrency, timeout and cache values remain explicit deployment inputs
+    pending GPU/AWS measurement.
+- Next step: complete W1-E route-set, saturation, two-adapter isolation, source-boundary and
+  eviction tests; rerun W0 regressions; then update the Working design and final W1 status with
+  actual evidence.
+
+### 2026-07-23T19:27:50-04:00 — Complete W1-E boundaries and local verification
+
+- Scope: Working Adapter Manager, Working design and Working development record; frozen W0
+  contracts and Training behavior are unchanged.
+- Branch: `W1_dev`.
+- Base commit: `bb5827f`.
+- Resulting commit: `uncommitted`.
+- PR: N/A — no Git remote/PR detected.
+- AWS environment: none.
+- Work completed:
+  - Added negative and concurrency coverage for strict route exposure, configuration fail-closed
+    behavior, authentication modes, request saturation, source byte limits and streaming reads.
+  - Added coverage for publication failures, corrupt-cache rebuild, staging cleanup, full-hash
+    collisions, concurrent single-flight loads, safe unload, stream-held references, LRU
+    protection, two-adapter isolation and explicit base-model-fallback rejection.
+  - Made the W0 contract root an explicit runtime input so the packaged service does not depend on
+    a repository-relative path.
+  - Made Manager initialization clear dynamic adapters left by a surviving vLLM process before
+    readiness; the fresh process never inherits adapter state that is absent from its registry.
+  - Prevented conflicting publication descriptors with the same LoRA/hash identity from sharing a
+    single-flight success, required cache capacity for one payload plus both control files and made
+    model-manifest publication recover from a stale crash-temporary file.
+  - Updated the Working design with the complete W1 runtime-variable set, mandatory explicit
+    safety limits, one-process correctness boundary and restart cleanup behavior.
+- Observable effect:
+  - W1 now has a locally verified package and explicit failure behavior for the Version 0
+    load/chat/unload lifecycle.
+  - No container image, model weight, AMI, Terraform, Backend code or AWS resource was created,
+    deployed or changed.
+- Verification:
+  - `conda run -n appDev ruff format --check services/working/adapter_manager` → 25 files already
+    formatted.
+  - `conda run -n appDev ruff check services/working/adapter_manager` → passed.
+  - `PYTHONPATH=services/working/adapter_manager/src conda run -n appDev mypy --config-file
+    services/working/adapter_manager/pyproject.toml services/working/adapter_manager/src` →
+    strict mypy passed for 17 source files.
+  - `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=services/working/adapter_manager/src conda run -n
+    appDev pytest -q services/working/adapter_manager/tests` → 41 tests passed; one Starlette
+    TestClient/httpx deprecation warning.
+  - `conda run -n appDev python -m pip wheel --no-deps --no-build-isolation ...` → the
+    `personal_lora_adapter_manager-0.1.0-py3-none-any.whl` package built successfully; the
+    archive integrity check reported no errors; the verification artifact and generated metadata
+    were then removed.
+  - `python3 -B routeMap/contracts/w0/validate_contracts.py` →
+    `W0 contract validation passed`.
+  - `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s
+    routeMap/contracts/w0/tests -v` → 8 tests passed.
+  - W0 JSON syntax validation with `jq empty` → passed.
+  - `git diff --check` → passed with no output.
+  - Focused access-key, private-key, Hugging Face token and Slack token pattern scan over the W1
+    service and updated design → no matches.
+  - GPU/AWS/Backend integration: not run; W2 owns the real target-GPU smoke and W3 owns AWS
+    deployment.
+- Files/artifacts:
+  - `services/working/adapter_manager/`
+  - `routeMap/GPU_WORKING_EC2_DESIGN.md`
+  - `routeMap/GPU_WORKING_EC2_DEV_DOC.md`
+- Known limitations:
+  - S3 and vLLM verification uses in-process fakes; W1 does not establish real GPU compatibility,
+    latency, memory capacity, IAM, network or Backend interoperability.
+  - No application container was built and no dependency/image digest exists.
+  - The FastAPI TestClient path emits one upstream deprecation warning; runtime HTTPX usage is not
+    affected by that test-only warning.
+  - Production rank, byte, concurrency, timeout and cache values remain mandatory deployment
+    inputs pending W2/W4 measurement.
+- Next step: begin W2 with the pinned base model, a real test LoRA and the approved target GPU;
+  record measured compatibility, memory and request-isolation evidence before selecting deployment
+  values.
+
+### 2026-07-23T20:10:56-04:00 — Synchronize the complete-directory Artifact and deletion boundary
+
+- Scope: shared Backend/Training/Working Artifact identity, Working design and development record;
+  no Adapter Manager runtime code changed.
+- Branch: `W1_dev`.
+- Base commit: `bb5827f`.
+- Resulting commit: `uncommitted`.
+- PR: N/A — no Git remote/PR detected.
+- AWS environment: none.
+- Work completed:
+  - Clarified that `lora_path` from Backend names one immutable S3 version directory, never a JSON
+    or safetensors file.
+  - Required Adapter Manager to materialize the complete manifest-allowlisted directory and pass
+    its local absolute directory to vLLM.
+  - Recorded the division of responsibility: Backend soft-delete plus exact-prefix cleanup,
+    Working read-only S3 IAM, and non-authoritative local cache eviction.
+  - Synchronized the shared base settings and GPU development restrictions with the successful
+    callback identity `adapterS3Uri + artifactVersion + artifactSha256`.
+- Observable effect:
+  - The existing Adapter Manager implementation already follows directory download/atomic
+    publication and needs no code change for this decision.
+  - A deleted artifact cannot be authorized by Backend; a later cold load fails explicitly after
+    remote cleanup and never falls back to the base model.
+  - No AWS object, cache entry, container, AMI or infrastructure resource was changed.
+- Verification:
+  - `python3 -B routeMap/contracts/w0/validate_contracts.py` →
+    `W0 contract validation passed`.
+  - `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s
+    routeMap/contracts/w0/tests -v` → 8 tests passed.
+  - `conda run -n appDev ruff check --no-cache services/working/adapter_manager` → passed.
+  - Strict mypy over 17 Adapter Manager source files → passed.
+  - Adapter Manager test suite → 41 passed with one upstream TestClient deprecation warning.
+  - GPU/AWS/Backend live integration: not run.
+- Files/artifacts:
+  - `ai/BASE_SETTINGS.md`
+  - `ai/gpu-ec2-development/references/RESTRICTS.md`
+  - `routeMap/GPU_WORKING_EC2_DESIGN.md`
+  - `routeMap/GPU_WORKING_EC2_DEV_DOC.md`
+  - `routeMap/GPU_TRAINING_EC2_DESIGN.md`
+  - `routeMap/GPU_TRAINING_EC2_DEV_DOC.md`
+- Known limitations:
+  - Real S3 deletion/cache interaction and a real vLLM load of a Training-produced Artifact remain
+    unverified.
+  - Version 0 still depends on one Working node for its two-request load-then-chat correctness.
+- Next step: complete W2 with one real published directory Artifact and verify Backend →
+  Adapter Manager → vLLM on the approved target GPU.
+
 ## Failures and Corrections
 
-No runtime failures recorded yet.
+No runtime failures recorded. The following local verification correction occurred.
+
+### 2026-07-23T19:26:46-04:00 — Correct the eviction-test limits after tightening cache capacity
+
+- Failure:
+  - The first test run after requiring cache capacity for one payload plus `READY` and
+    `artifact_manifest.json` reported 1 failure and 40 passes.
+  - The eviction test's synthetic `9,000`-byte cache was smaller than its declared worst-case
+    single-entry bound, so `Settings` correctly rejected the fixture before the test exercised
+    eviction.
+- Correction:
+  - Changed only the synthetic test limits to a `1,700`-byte control-file limit, `5,300`-byte
+    payload limit and `8,700`-byte cache limit. That admits either fixture entry but not both, so
+    the intended in-flight eviction boundary remains exercised.
+- Evidence:
+  - The repeated full Adapter Manager gate passed Ruff, strict mypy and all 41 tests.
 
 ### 2026-07-23T18:00:48-04:00 — Correct the Version 0 design record label and commit state
 

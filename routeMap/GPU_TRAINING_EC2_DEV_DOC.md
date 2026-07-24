@@ -7,15 +7,15 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-07-23T18:32:45-04:00 |
+| Last updated | 2026-07-23T20:13:30-04:00 |
 | Phase | T0 — design and development controls |
 | Status | shared model and adapter contracts frozen; queue, dataset and callback contracts remain in progress |
-| Branch | `W0_dev` |
-| Current/base commit | `b069611` |
+| Branch | `W1_dev` |
+| Current/base commit | `bb5827f` |
 | Resulting commit | `uncommitted` |
 | PR | N/A — no Git remote/PR detected |
 | Last verified environment | local contract workspace; Python 3 standard library |
-| Last verified outcome | shared model/artifact validator and all 8 contract/negative tests passed |
+| Last verified outcome | complete-directory publication and Backend callback identity synchronized; W0 validator and all 8 contract/negative tests passed |
 | AWS resources changed | none |
 | Current blocker | pair-generation method, dataset limits and cancel-read contract unresolved |
 | Next concrete step | freeze the remaining queue/dataset/callback contracts and build a tiny deterministic fixture |
@@ -116,6 +116,51 @@
   - Pair generation/privacy approval and the worker-visible cancel contract remain unresolved.
   - Fixtures are synthetic and do not represent a trained or deployable adapter.
 - Next step: freeze the remaining T0 contracts and build the deterministic Dataset Builder fixture.
+
+### 2026-07-23T20:10:56-04:00 — Freeze the directory publication and callback identity decision
+
+- Scope: shared Artifact storage/callback contract and Training design/dev record; no Training
+  worker exists or was implemented.
+- Branch: `W1_dev`.
+- Base commit: `bb5827f`.
+- Resulting commit: `uncommitted`.
+- PR: N/A — no Git remote/PR detected.
+- AWS environment: none.
+- Work completed:
+  - Defined the queue's `adapterOutputPrefix` as the job parent and the successful
+    `adapterS3Uri` as its immutable `<artifactVersion>/` child.
+  - Required safe PEFT directory export containing config and safetensors, with metrics, manifest
+    and `READY` published together.
+  - Required successful callbacks to return
+    `adapterS3Uri + artifactVersion + artifactSha256`, where the hash covers the exact manifest
+    bytes.
+  - Assigned product deletion to Backend's validated retryable exact-prefix cleanup and retained
+    the rule that paired datasets are never adapter cleanup targets.
+- Observable effect:
+  - Trainer implementation now has an unambiguous publish/duplicate/callback target without
+    separate JSON and safetensors DB paths.
+  - This is a design/contract change only; no dataset, adapter, SQS message, EC2, AMI or AWS object
+    was created.
+- Verification:
+  - `python3 -B routeMap/contracts/w0/validate_contracts.py` →
+    `W0 contract validation passed`.
+  - `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s
+    routeMap/contracts/w0/tests -v` → 8 tests passed.
+  - Training runtime/GPU/AWS tests: not run because the worker is not implemented.
+- Files/artifacts:
+  - `ai/BASE_SETTINGS.md`
+  - `ai/gpu-ec2-development/references/RESTRICTS.md`
+  - `routeMap/GPU_TRAINING_EC2_DESIGN.md`
+  - `routeMap/GPU_TRAINING_EC2_DEV_DOC.md`
+  - `routeMap/GPU_WORKING_EC2_DESIGN.md`
+  - `routeMap/GPU_WORKING_EC2_DEV_DOC.md`
+- Known limitations:
+  - T0 still needs the complete queue, dataset, cancel-read and callback schemas; only the
+    successful Artifact identity is frozen here.
+  - No real PEFT `save_pretrained`, S3 publication, duplicate replay, callback, or vLLM load has
+    been demonstrated.
+- Next step: turn the remaining T0 queue/dataset/callback fields into executable schemas, then
+  implement the deterministic Dataset Builder fixture.
 
 ## Failures and Corrections
 
