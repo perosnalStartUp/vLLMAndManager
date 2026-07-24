@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.personal-lora.internal/t0/training-job.schema.json",
+  "title": "Personal LoRA Training SQS job v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "jobId",
+    "userId",
+    "loraId",
+    "modelId",
+    "datasetS3Uri",
+    "adapterOutputPrefix",
+    "trainingLogPrefix",
+    "checkpointPrefix",
+    "sourceObjectKeys",
+    "callbackPath"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "training-job-v1"
+    },
+    "jobId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "userId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "loraId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "modelId": {
+      "const": "qwen-7b"
+    },
+    "datasetS3Uri": {
+      "$ref": "#/$defs/s3ObjectUri"
+    },
+    "adapterOutputPrefix": {
+      "$ref": "#/$defs/s3PrefixUri"
+    },
+    "trainingLogPrefix": {
+      "$ref": "#/$defs/s3PrefixUri"
+    },
+    "checkpointPrefix": {
+      "$ref": "#/$defs/s3PrefixUri"
+    },
+    "sourceObjectKeys": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024,
+        "pattern": "^datasets/.+\\.md$"
+      },
+      "minItems": 1,
+      "maxItems": 128,
+      "uniqueItems": true
+    },
+    "callbackPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^/api/v1/internal/training-jobs/[0-9a-f-]+/status$"
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "s3ObjectUri": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 2048,
+      "pattern": "^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]/[^?#]+$"
+    },
+    "s3PrefixUri": {
+      "type": "string",
+      "minLength": 9,
+      "maxLength": 2048,
+      "pattern": "^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]/[^?#]+/$"
+    }
+  },
+  "x-maxUtf8Bytes": 65536
+}

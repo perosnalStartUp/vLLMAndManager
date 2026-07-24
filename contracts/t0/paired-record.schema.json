@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.personal-lora.internal/t0/paired-record.schema.json",
+  "title": "Personal LoRA paired SFT dataset record v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "datasetId",
+    "pairId",
+    "split",
+    "sourceIds",
+    "chunkIds",
+    "messages",
+    "inputSha256",
+    "targetSha256",
+    "lineageSha256"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "paired-record-v1"
+    },
+    "datasetId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "pairId": {
+      "type": "string",
+      "pattern": "^pair-[0-9a-f]{64}$"
+    },
+    "split": {
+      "enum": [
+        "train",
+        "eval"
+      ]
+    },
+    "sourceIds": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/uuid"
+      },
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true
+    },
+    "chunkIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^chunk-[0-9a-f]{64}$"
+      },
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true
+    },
+    "messages": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "$ref": "#/$defs/systemMessage"
+        },
+        {
+          "$ref": "#/$defs/userMessage"
+        },
+        {
+          "$ref": "#/$defs/assistantMessage"
+        }
+      ],
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "inputSha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "targetSha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "lineageSha256": {
+      "$ref": "#/$defs/sha256"
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "messageBase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "content"
+      ],
+      "properties": {
+        "role": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "systemMessage": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/messageBase"
+        },
+        {
+          "properties": {
+            "role": {
+              "const": "system"
+            }
+          }
+        }
+      ]
+    },
+    "userMessage": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/messageBase"
+        },
+        {
+          "properties": {
+            "role": {
+              "const": "user"
+            }
+          }
+        }
+      ]
+    },
+    "assistantMessage": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/messageBase"
+        },
+        {
+          "properties": {
+            "role": {
+              "const": "assistant"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "x-maxCanonicalLineBytes": 524288,
+  "x-maxMessageContentBytes": 131072
+}

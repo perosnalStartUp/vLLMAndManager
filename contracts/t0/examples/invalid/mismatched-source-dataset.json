@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "training-job-v1",
+  "jobId": "00000000-0000-4000-8000-000000000001",
+  "userId": "00000000-0000-4000-8000-000000000002",
+  "loraId": "00000000-0000-4000-8000-000000000003",
+  "modelId": "qwen-7b",
+  "datasetS3Uri": "s3://contract-fixture/datasets/00000000-0000-4000-8000-000000000002/00000000-0000-4000-8000-000000000004/processed.jsonl",
+  "adapterOutputPrefix": "s3://contract-fixture/adapters/00000000-0000-4000-8000-000000000002/00000000-0000-4000-8000-000000000001/",
+  "trainingLogPrefix": "s3://contract-fixture/training-logs/00000000-0000-4000-8000-000000000001/",
+  "checkpointPrefix": "s3://contract-fixture/checkpoints/00000000-0000-4000-8000-000000000001/",
+  "sourceObjectKeys": [
+    "datasets/00000000-0000-4000-8000-000000000002/00000000-0000-4000-8000-000000000099/source/00000000-0000-4000-8000-000000000005/example.md"
+  ],
+  "callbackPath": "/api/v1/internal/training-jobs/00000000-0000-4000-8000-000000000001/status"
+}

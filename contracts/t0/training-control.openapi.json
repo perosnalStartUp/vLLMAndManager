@@ -1,0 +1,309 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Personal LoRA Training callback and control contract",
+    "version": "1.0.0"
+  },
+  "security": [
+    {
+      "InternalBearer": []
+    }
+  ],
+  "paths": {
+    "/api/v1/internal/training-jobs/{jobId}/status": {
+      "post": {
+        "operationId": "recordTrainingStatus",
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            },
+            "description": "Must equal callbackId. Retries reuse the same key and exact request bytes."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "training-status-callback.schema.json"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted once or recognized as an exact duplicate.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "training-status-ack.schema.json"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/StateConflict"
+          },
+          "408": {
+            "$ref": "#/components/responses/Retryable"
+          },
+          "425": {
+            "$ref": "#/components/responses/Retryable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Retryable"
+          },
+          "502": {
+            "$ref": "#/components/responses/Retryable"
+          },
+          "503": {
+            "$ref": "#/components/responses/Retryable"
+          },
+          "504": {
+            "$ref": "#/components/responses/Retryable"
+          }
+        }
+      }
+    },
+    "/api/v1/internal/training-jobs/{jobId}": {
+      "get": {
+        "operationId": "getTrainingControl",
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authoritative worker action and current public state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "training-control-response.schema.json"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "408": {
+            "$ref": "#/components/responses/Retryable"
+          },
+          "425": {
+            "$ref": "#/components/responses/Retryable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Retryable"
+          },
+          "502": {
+            "$ref": "#/components/responses/Retryable"
+          },
+          "503": {
+            "$ref": "#/components/responses/Retryable"
+          },
+          "504": {
+            "$ref": "#/components/responses/Retryable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Uuid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "message",
+          "retryable"
+        ],
+        "properties": {
+          "code": {
+            "enum": [
+              "INVALID_REQUEST",
+              "AUTHENTICATION_REQUIRED",
+              "FORBIDDEN",
+              "NOT_FOUND",
+              "STATE_CONFLICT",
+              "RATE_LIMITED",
+              "UNAVAILABLE",
+              "INTERNAL_ERROR"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "retryable": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "responses": {
+      "InvalidRequest": {
+        "description": "Malformed, unsupported or cross-scope input; do not retry unchanged.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "AuthenticationRequired": {
+        "description": "Missing or invalid runtime-injected authentication; do not retry unchanged.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Authenticated caller is not allowed for the job; do not retry unchanged.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The scoped job does not exist; do not retry unchanged.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "StateConflict": {
+        "description": "The callback conflicts with callbackId bytes or the committed job state; do not retry unchanged.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Retryable": {
+        "description": "Transient failure; retry with bounded backoff and the same callback bytes when applicable.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "Retry after the supplied delay.",
+        "headers": {
+          "Retry-After": {
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "InternalBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "opaque-runtime-secret",
+        "description": "Injected at runtime. Tokens are never placed in queue messages, callback bodies, fixtures or logs."
+      }
+    }
+  },
+  "x-callbackRetryPolicy": {
+    "retryableHttpStatuses": [
+      408,
+      425,
+      429,
+      500,
+      502,
+      503,
+      504
+    ],
+    "nonRetryableHttpStatuses": [
+      400,
+      401,
+      403,
+      404,
+      409
+    ],
+    "sameCallbackIdAndExactBodyOnRetry": true,
+    "boundedBackoffRequired": true
+  },
+  "x-controlPolicy": {
+    "pollDuringVisibilityOrCheckpointHeartbeat": true,
+    "failClosedOnAmbiguousOrUnavailableControl": true,
+    "cancelIsMonotonicUntilTerminal": true
+  }
+}

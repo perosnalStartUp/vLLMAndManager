@@ -1,8 +1,9 @@
 # W0 Frozen Contracts
 
-This directory is the executable contract package for Working milestone W0. It freezes the model
-identity, adapter publication format and Backend-to-Adapter-Manager interface. It does not contain
-an Adapter Manager runtime, create an AMI or change AWS resources.
+This root-level directory is the executable shared contract package created for Working milestone
+W0. It freezes the model identity, adapter publication format and
+Backend-to-Adapter-Manager interface for both Working and Training consumers. It does not contain an
+Adapter Manager runtime, create an AMI or change AWS resources.
 
 ## Frozen Model
 
@@ -98,8 +99,8 @@ adapter, and they must never be deployed.
 Run:
 
 ```text
-python3 routeMap/contracts/w0/validate_contracts.py
-python3 -m unittest discover -s routeMap/contracts/w0/tests -v
+python3 contracts/w0/validate_contracts.py
+python3 -m unittest discover -s contracts/w0/tests -v
 ```
 
 The validator uses only the Python standard library. It checks the JSON schemas and OpenAPI

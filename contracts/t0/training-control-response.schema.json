@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.personal-lora.internal/t0/training-control-response.schema.json",
+  "title": "Personal LoRA Training authoritative control response v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "jobId",
+    "userId",
+    "loraId",
+    "revision",
+    "action",
+    "status",
+    "updatedAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "training-control-v1"
+    },
+    "jobId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "userId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "loraId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9223372036854775807
+    },
+    "action": {
+      "enum": [
+        "continue",
+        "cancel",
+        "terminal"
+      ]
+    },
+    "status": {
+      "enum": [
+        "queued",
+        "running",
+        "succeeded",
+        "failed",
+        "canceled"
+      ]
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "cancelReason": {
+      "enum": [
+        "user_requested",
+        "administrative",
+        "superseded"
+      ]
+    },
+    "cancelRequestedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "terminalEventId": {
+      "$ref": "#/$defs/uuid"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "action": {
+          "const": "continue"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "running"
+          ]
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "cancelReason"
+            ]
+          },
+          {
+            "required": [
+              "cancelRequestedAt"
+            ]
+          },
+          {
+            "required": [
+              "terminalEventId"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "properties": {
+        "action": {
+          "const": "cancel"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "running"
+          ]
+        }
+      },
+      "required": [
+        "cancelReason",
+        "cancelRequestedAt"
+      ],
+      "not": {
+        "required": [
+          "terminalEventId"
+        ]
+      }
+    },
+    {
+      "properties": {
+        "action": {
+          "const": "terminal"
+        },
+        "status": {
+          "enum": [
+            "succeeded",
+            "failed",
+            "canceled"
+          ]
+        }
+      },
+      "required": [
+        "terminalEventId"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "cancelReason"
+            ]
+          },
+          {
+            "required": [
+              "cancelRequestedAt"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    }
+  },
+  "x-maxUtf8Bytes": 16384
+}

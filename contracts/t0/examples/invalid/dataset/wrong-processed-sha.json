@@ -1,0 +1,62 @@
+{
+  "createdAt": "2026-07-23T21:30:00-04:00",
+  "datasetId": "00000000-0000-4000-8000-000000000004",
+  "datasetVersion": "v1",
+  "files": {
+    "processed.jsonl": {
+      "recordCount": 2,
+      "recordSchemaVersion": "paired-record-v1",
+      "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "sizeBytes": 1505,
+      "uri": "s3://contract-fixture/datasets/00000000-0000-4000-8000-000000000002/00000000-0000-4000-8000-000000000004/processed.jsonl"
+    },
+    "raw.jsonl": {
+      "recordCount": 2,
+      "recordSchemaVersion": "normalized-record-v1",
+      "sha256": "af98de8a9c7c7d0d73c8f6fb6bcb7794f0d604f4b5a13e2b66edbb23af79330c",
+      "sizeBytes": 1476,
+      "uri": "s3://contract-fixture/datasets/00000000-0000-4000-8000-000000000002/00000000-0000-4000-8000-000000000004/raw.jsonl"
+    }
+  },
+  "modelId": "qwen-7b",
+  "schemaVersion": "dataset-manifest-v1",
+  "sourceLineageSha256": "31eb11ade86155832704e3d428411e58f2371d938b51d4eb783923c3de0189f5",
+  "sources": [
+    {
+      "datasetId": "00000000-0000-4000-8000-000000000004",
+      "schemaVersion": "source-lineage-v1",
+      "sourceId": "00000000-0000-4000-8000-000000000005",
+      "sourceObjectKey": "datasets/00000000-0000-4000-8000-000000000002/00000000-0000-4000-8000-000000000004/source/00000000-0000-4000-8000-000000000005/train.md",
+      "sourceSha256": "5f92d91834710e5436fc83c6644a773d98ac64d546a8daeb394b8a18bfb2a46e",
+      "userId": "00000000-0000-4000-8000-000000000002"
+    },
+    {
+      "datasetId": "00000000-0000-4000-8000-000000000004",
+      "schemaVersion": "source-lineage-v1",
+      "sourceId": "00000000-0000-4000-8000-000000000006",
+      "sourceObjectKey": "datasets/00000000-0000-4000-8000-000000000002/00000000-0000-4000-8000-000000000004/source/00000000-0000-4000-8000-000000000006/eval.md",
+      "sourceSha256": "0579f4746d6a55d7a926ee05d44216bb5e7ca2eff906b05ebf326b4f4f7eefc7",
+      "userId": "00000000-0000-4000-8000-000000000002"
+    }
+  ],
+  "splits": {
+    "eval": {
+      "recordCount": 1,
+      "sourceIds": [
+        "00000000-0000-4000-8000-000000000006"
+      ]
+    },
+    "strategy": "source-disjoint-v1",
+    "train": {
+      "recordCount": 1,
+      "sourceIds": [
+        "00000000-0000-4000-8000-000000000005"
+      ]
+    }
+  },
+  "tokenizer": {
+    "repo": "Qwen/Qwen2.5-7B-Instruct",
+    "revision": "a09a35458c702b33eeacc393d103063234e8bc28"
+  },
+  "userId": "00000000-0000-4000-8000-000000000002"
+}

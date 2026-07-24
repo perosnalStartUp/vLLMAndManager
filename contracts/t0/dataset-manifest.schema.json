@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.personal-lora.internal/t0/dataset-manifest.schema.json",
+  "title": "Personal LoRA dataset manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "datasetVersion",
+    "datasetId",
+    "userId",
+    "modelId",
+    "tokenizer",
+    "sources",
+    "sourceLineageSha256",
+    "files",
+    "splits",
+    "createdAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "dataset-manifest-v1"
+    },
+    "datasetVersion": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "datasetId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "userId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "modelId": {
+      "const": "qwen-7b"
+    },
+    "tokenizer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo",
+        "revision"
+      ],
+      "properties": {
+        "repo": {
+          "const": "Qwen/Qwen2.5-7B-Instruct"
+        },
+        "revision": {
+          "const": "a09a35458c702b33eeacc393d103063234e8bc28"
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "source-lineage.schema.json"
+      },
+      "minItems": 1,
+      "maxItems": 128
+    },
+    "sourceLineageSha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "raw.jsonl",
+        "processed.jsonl"
+      ],
+      "properties": {
+        "raw.jsonl": {
+          "$ref": "#/$defs/rawFile"
+        },
+        "processed.jsonl": {
+          "$ref": "#/$defs/processedFile"
+        }
+      }
+    },
+    "splits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "strategy",
+        "train",
+        "eval"
+      ],
+      "properties": {
+        "strategy": {
+          "const": "source-disjoint-v1"
+        },
+        "train": {
+          "$ref": "#/$defs/split"
+        },
+        "eval": {
+          "$ref": "#/$defs/split"
+        }
+      }
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "fileBase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "uri",
+        "recordSchemaVersion",
+        "recordCount",
+        "sizeBytes",
+        "sha256"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 2048,
+          "pattern": "^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]/[^?#]+$"
+        },
+        "recordSchemaVersion": {
+          "type": "string"
+        },
+        "recordCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "rawFile": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/fileBase"
+        },
+        {
+          "properties": {
+            "recordSchemaVersion": {
+              "const": "normalized-record-v1"
+            }
+          }
+        }
+      ]
+    },
+    "processedFile": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/fileBase"
+        },
+        {
+          "properties": {
+            "recordSchemaVersion": {
+              "const": "paired-record-v1"
+            }
+          }
+        }
+      ]
+    },
+    "split": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recordCount",
+        "sourceIds"
+      ],
+      "properties": {
+        "recordCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "sourceIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          },
+          "minItems": 1,
+          "maxItems": 128,
+          "uniqueItems": true
+        }
+      }
+    }
+  },
+  "x-maxUtf8Bytes": 1048576,
+  "x-maxRecordsPerFile": 100000
+}

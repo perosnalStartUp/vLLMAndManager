@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.personal-lora.internal/t0/normalized-record.schema.json",
+  "title": "Personal LoRA normalized dataset record v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "datasetId",
+    "userId",
+    "sourceId",
+    "sourceObjectKey",
+    "sourceSha256",
+    "chunkId",
+    "chunkIndex",
+    "normalizedText",
+    "contentSha256",
+    "lineageSha256"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "normalized-record-v1"
+    },
+    "datasetId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "userId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "sourceId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "sourceObjectKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^datasets/.+/source/.+/.+\\.md$"
+    },
+    "sourceSha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "chunkId": {
+      "type": "string",
+      "pattern": "^chunk-[0-9a-f]{64}$"
+    },
+    "chunkIndex": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 99999
+    },
+    "normalizedText": {
+      "type": "string",
+      "minLength": 1
+    },
+    "contentSha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "lineageSha256": {
+      "$ref": "#/$defs/sha256"
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "x-maxCanonicalLineBytes": 262144,
+  "x-maxNormalizedTextBytes": 131072
+}

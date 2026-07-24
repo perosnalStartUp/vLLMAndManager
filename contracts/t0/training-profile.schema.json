@@ -1,0 +1,330 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.personal-lora.internal/t0/training-profile.schema.json",
+  "title": "Personal LoRA frozen Training profile v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "profileId",
+    "verification",
+    "model",
+    "tokenizer",
+    "artifactCompatibility",
+    "method",
+    "quantization",
+    "lora",
+    "optimization",
+    "dataLimits",
+    "evaluation"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "training-profile-v1"
+    },
+    "profileId": {
+      "const": "qwen-7b-qlora-v1"
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "assumptionLabel",
+        "requiredGates"
+      ],
+      "properties": {
+        "status": {
+          "const": "unverified-candidate"
+        },
+        "assumptionLabel": {
+          "const": "[ASSUMPTION]"
+        },
+        "requiredGates": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "const": "real-gpu-training-smoke"
+            },
+            {
+              "const": "peft-reload"
+            },
+            {
+              "const": "working-vllm-load"
+            },
+            {
+              "const": "quality-evaluation"
+            }
+          ],
+          "items": false,
+          "minItems": 4,
+          "maxItems": 4
+        }
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "modelId",
+        "repo",
+        "revision"
+      ],
+      "properties": {
+        "modelId": {
+          "const": "qwen-7b"
+        },
+        "repo": {
+          "const": "Qwen/Qwen2.5-7B-Instruct"
+        },
+        "revision": {
+          "const": "a09a35458c702b33eeacc393d103063234e8bc28"
+        }
+      }
+    },
+    "tokenizer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo",
+        "revision",
+        "chatTemplateSha256"
+      ],
+      "properties": {
+        "repo": {
+          "const": "Qwen/Qwen2.5-7B-Instruct"
+        },
+        "revision": {
+          "const": "a09a35458c702b33eeacc393d103063234e8bc28"
+        },
+        "chatTemplateSha256": {
+          "const": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f"
+        }
+      }
+    },
+    "artifactCompatibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifactSchemaVersion",
+        "weightsFormat",
+        "workingModelId",
+        "requiredWorkingLoraRank"
+      ],
+      "properties": {
+        "artifactSchemaVersion": {
+          "const": "adapter-manifest-v1"
+        },
+        "weightsFormat": {
+          "const": "safetensors"
+        },
+        "workingModelId": {
+          "const": "qwen-7b"
+        },
+        "requiredWorkingLoraRank": {
+          "const": 8
+        }
+      }
+    },
+    "method": {
+      "const": "qlora"
+    },
+    "quantization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "loadIn4Bit",
+        "quantType",
+        "useDoubleQuant",
+        "computeDtype"
+      ],
+      "properties": {
+        "loadIn4Bit": {
+          "const": true
+        },
+        "quantType": {
+          "const": "nf4"
+        },
+        "useDoubleQuant": {
+          "const": true
+        },
+        "computeDtype": {
+          "const": "bfloat16"
+        }
+      }
+    },
+    "lora": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rank",
+        "alpha",
+        "dropout",
+        "targetModules"
+      ],
+      "properties": {
+        "rank": {
+          "const": 8
+        },
+        "alpha": {
+          "const": 16
+        },
+        "dropout": {
+          "const": 0.05
+        },
+        "targetModules": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "const": "down_proj"
+            },
+            {
+              "const": "gate_proj"
+            },
+            {
+              "const": "k_proj"
+            },
+            {
+              "const": "o_proj"
+            },
+            {
+              "const": "q_proj"
+            },
+            {
+              "const": "up_proj"
+            },
+            {
+              "const": "v_proj"
+            }
+          ],
+          "items": false,
+          "minItems": 7,
+          "maxItems": 7,
+          "uniqueItems": true
+        }
+      }
+    },
+    "optimization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seed",
+        "epochs",
+        "learningRate",
+        "weightDecay",
+        "warmupRatio",
+        "scheduler",
+        "optimizer",
+        "perDeviceTrainBatchSize",
+        "gradientAccumulationSteps",
+        "gradientCheckpointing",
+        "maxGradNorm"
+      ],
+      "properties": {
+        "seed": {
+          "const": 42
+        },
+        "epochs": {
+          "const": 1
+        },
+        "learningRate": {
+          "const": 0.0002
+        },
+        "weightDecay": {
+          "const": 0.0
+        },
+        "warmupRatio": {
+          "const": 0.03
+        },
+        "scheduler": {
+          "const": "cosine"
+        },
+        "optimizer": {
+          "const": "paged_adamw_8bit"
+        },
+        "perDeviceTrainBatchSize": {
+          "const": 1
+        },
+        "gradientAccumulationSteps": {
+          "const": 16
+        },
+        "gradientCheckpointing": {
+          "const": true
+        },
+        "maxGradNorm": {
+          "const": 1.0
+        }
+      }
+    },
+    "dataLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assistantOnlyLoss",
+        "packing",
+        "maxSequenceTokens",
+        "minTrainRecords",
+        "minEvalRecords",
+        "maxTrainRecords",
+        "maxEvalRecords",
+        "maxTotalRecords",
+        "maxTokensPerJob"
+      ],
+      "properties": {
+        "assistantOnlyLoss": {
+          "const": true
+        },
+        "packing": {
+          "const": false
+        },
+        "maxSequenceTokens": {
+          "const": 2048
+        },
+        "minTrainRecords": {
+          "const": 1
+        },
+        "minEvalRecords": {
+          "const": 1
+        },
+        "maxTrainRecords": {
+          "const": 9999
+        },
+        "maxEvalRecords": {
+          "const": 9999
+        },
+        "maxTotalRecords": {
+          "const": 10000
+        },
+        "maxTokensPerJob": {
+          "const": 20480000
+        }
+      }
+    },
+    "evaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "strategy",
+        "requireFiniteMetrics",
+        "requirePeftReload",
+        "requireWorkingLoadSmoke"
+      ],
+      "properties": {
+        "strategy": {
+          "const": "epoch"
+        },
+        "requireFiniteMetrics": {
+          "const": true
+        },
+        "requirePeftReload": {
+          "const": true
+        },
+        "requireWorkingLoadSmoke": {
+          "const": true
+        }
+      }
+    }
+  },
+  "x-maxUtf8Bytes": 65536,
+  "x-privacyApprovalRequiredForPairGeneration": true
+}

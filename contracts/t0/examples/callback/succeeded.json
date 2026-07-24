@@ -1,0 +1,13 @@
+{
+  "adapterS3Uri": "s3://contract-fixture/adapters/00000000-0000-4000-8000-000000000002/00000000-0000-4000-8000-000000000001/v1/",
+  "artifactSha256": "ff18dfa9af21adb69b47ffb16257e6ede843bdd583f8fb31e9be0a313c20babd",
+  "artifactVersion": "v1",
+  "attemptId": "00000000-0000-4000-8000-000000000007",
+  "callbackId": "00000000-0000-4000-8000-000000000009",
+  "jobId": "00000000-0000-4000-8000-000000000001",
+  "loraId": "00000000-0000-4000-8000-000000000003",
+  "occurredAt": "2026-07-23T21:46:00-04:00",
+  "schemaVersion": "training-status-callback-v1",
+  "status": "succeeded",
+  "userId": "00000000-0000-4000-8000-000000000002"
+}

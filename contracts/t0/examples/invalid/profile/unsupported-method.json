@@ -1,0 +1,9 @@
+{
+  "baseProfile": "qwen-7b-qlora-v1",
+  "mutation": {
+    "path": [
+      "method"
+    ],
+    "value": "bf16-lora"
+  }
+}

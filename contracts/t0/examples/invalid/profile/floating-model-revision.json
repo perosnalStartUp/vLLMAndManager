@@ -1,0 +1,10 @@
+{
+  "baseProfile": "qwen-7b-qlora-v1",
+  "mutation": {
+    "path": [
+      "model",
+      "revision"
+    ],
+    "value": "main"
+  }
+}

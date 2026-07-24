@@ -7,18 +7,18 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-07-23T20:13:30-04:00 |
-| Phase | W1 — Adapter Manager local implementation |
-| Status | W1 local implementation verified; real vLLM/GPU smoke remains W2 |
-| Branch | `W1_dev` |
-| Current/base commit | `bb5827f` |
+| Last updated | 2026-07-23T21:09:01-04:00 |
+| Phase | W2 — planned, not started |
+| Status | W1 local implementation verified; Version 0 remaining work split into proposed PRs |
+| Branch | `T0_dev` |
+| Current/base commit | `ba07cb2` |
 | Resulting commit | `uncommitted` |
 | PR | N/A — no Git remote/PR detected |
 | Last verified environment | local `appDev`; Python 3.11.14; CPU filesystem and in-process S3/vLLM fakes |
-| Last verified outcome | directory Artifact contract synchronized; Ruff/mypy passed, all 41 Adapter Manager tests and all 8 W0 regressions passed; one TestClient deprecation warning |
+| Last verified outcome | W0 moved to `contracts/w0` and W1 to `gpu_working/adapter_manager`; validator, 8 W0 tests, Ruff, strict mypy and all 41 W1 tests pass |
 | AWS resources changed | none |
 | Current blocker | no W1 code blocker; real vLLM, GPU, AWS S3 and Backend integration remain outside current local evidence |
-| Next concrete step | start W2 on the approved target GPU with pinned vLLM/base-model inputs and a real test LoRA |
+| Next concrete step | create W2-01 for reproducible Adapter Manager container packaging |
 
 ## Milestones
 
@@ -374,6 +374,85 @@
   - Version 0 still depends on one Working node for its two-request load-then-chat correctness.
 - Next step: complete W2 with one real published directory Artifact and verify Backend →
   Adapter Manager → vLLM on the approved target GPU.
+
+### 2026-07-23T20:46:12-04:00 — Add the factual Version 0 Working PR roadmap
+
+- Scope: Working EC2 Version 0 development planning only; no runtime or architecture changed.
+- Branch: `T0_dev`.
+- Base commit: `ba07cb2`.
+- Resulting commit: `uncommitted`.
+- PR: N/A — not created.
+- AWS environment: none.
+- Work completed:
+  - Added one `routeMap` document that splits the remaining W2-W4 work into 12 small proposed PRs.
+  - Kept W0 and W1 as verified local baselines and explicitly did not recreate them as fictional
+    pull requests.
+  - Excluded Version 1 ALB/ASG work and deferred Terraform implementation.
+  - Recorded Backend work as an external dependency rather than a Working EC2 PR.
+- Observable effect:
+  - Development can proceed in dependency order with one reviewable concern per proposed PR.
+  - No code, test behavior, container, AMI, AWS resource or runtime configuration changed.
+- Verification:
+  - Markdown structure and proposed-PR status checks: passed.
+  - `git diff --check`: passed.
+  - Runtime, GPU, AWS and Backend integration tests: not run because this change is planning only.
+- Files/artifacts:
+  - `routeMap/GPU_WORKING_EC2_PR_VERSION0.md`
+  - `routeMap/GPU_WORKING_EC2_DEV_DOC.md`
+- Known limitations:
+  - No proposed PR, branch, AMI or deployment exists yet.
+  - PR scope may be refined by measured GPU constraints, but status and evidence must remain
+    factual.
+- Next step: create W2-01 and package the verified W1 Adapter Manager into a reproducible image.
+
+### 2026-07-23T21:06:32-04:00 — Relocate W0 and W1 into repository ownership boundaries
+
+- Scope: Working W0/W1 repository layout and active path references; no API, artifact schema or
+  runtime behavior changed.
+- Branch: `T0_dev`.
+- Base commit: `ba07cb2`.
+- Resulting commit: `uncommitted`.
+- PR: N/A — not created.
+- AWS environment: none.
+- Work completed:
+  - Moved the shared executable W0 package from `routeMap/contracts/w0/` to `contracts/w0/`.
+  - Moved the W1 Adapter Manager from the newly introduced
+    `services/working/adapter_manager/` hierarchy to the pre-existing
+    `gpu_working/adapter_manager/` code boundary.
+  - Removed the resulting empty legacy `routeMap/contracts/` and `services/` directories.
+  - Updated active shared settings, restrictions, READMEs, repository-contract discovery and test
+    fixture discovery. Historical development entries retain their original paths as factual
+    history.
+- Observable effect:
+  - `routeMap/` now contains planning/development documentation, shared executable contracts live
+    at repository root, and Working runtime code lives under `gpu_working/`.
+  - Adapter Manager packaging, imports, frozen contract content and runtime behavior are
+    unchanged.
+- Verification:
+  - `python3 -B contracts/w0/validate_contracts.py` →
+    `W0 contract validation passed`.
+  - `PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s contracts/w0/tests -v` →
+    8 tests passed.
+  - `conda run -n appDev ruff format gpu_working/adapter_manager` → 25 files unchanged.
+  - `conda run -n appDev ruff check gpu_working/adapter_manager` → passed.
+  - Strict mypy over 17 relocated source files → passed.
+  - Adapter Manager test suite at `gpu_working/adapter_manager/tests` → 41 passed with one
+    upstream TestClient deprecation warning.
+  - The relocated Adapter Manager wheel built successfully and its archive integrity check
+    reported no errors; the temporary wheel is not a release artifact.
+  - `git diff --check` → passed.
+  - GPU/AWS/Backend integration: not run because this is a repository-layout change.
+- Files/artifacts:
+  - `contracts/w0/`
+  - `gpu_working/adapter_manager/`
+  - `ai/BASE_SETTINGS.md`
+  - `ai/gpu-ec2-development/references/RESTRICTS.md`
+  - `routeMap/GPU_WORKING_EC2_DEV_DOC.md`
+  - `routeMap/GPU_TRAINING_EC2_DEV_DOC.md`
+- Known limitations:
+  - W2 real vLLM/GPU/AWS evidence remains unchanged and not started.
+  - The move is uncommitted and no Git index, PR or AWS resource was changed.
+- Next step: create W2-01 and package `gpu_working/adapter_manager/` into a reproducible image.
 
 ## Failures and Corrections
 

@@ -1,0 +1,7 @@
+{
+  "callbackId": "00000000-0000-4000-8000-000000000009",
+  "disposition": "accepted",
+  "jobId": "00000000-0000-4000-8000-000000000001",
+  "schemaVersion": "training-status-ack-v1",
+  "status": "succeeded"
+}

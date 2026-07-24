@@ -36,8 +36,14 @@ and explain why the other is unaffected.
 
 ## 3. Training EC2 Restrictions
 
+- Validate the raw SQS envelope against `contracts/t0/training-job.schema.json`, including its byte
+  limit, exact fields, version, configured bucket and cross-field paths, before taking job
+  ownership or starting dataset/GPU work.
 - Treat Markdown as source material, not automatically as a final SFT dataset.
 - Freeze and retain `processed.jsonl` plus a dataset manifest before training.
+- Validate `raw.jsonl`, `processed.jsonl` and `dataset_manifest.json` against the T0-02 contracts
+  under `contracts/t0/`, including exact-byte hashes, lineage identities, bounded records/lines and
+  non-empty source-disjoint train/eval splits, before training.
 - Use assistant/completion-only loss for neutral-input → target-style-output pairs when supported.
 - Validate dataset lineage, deduplication, token lengths and train/eval separation.
 - Receive at most one job per single-GPU MVP worker.
@@ -50,9 +56,16 @@ and explain why the other is unaffected.
   `artifactVersion` child and callback the exact child URI, version and manifest-byte SHA-256.
 - Export with PEFT safe serialization and fail unless both `adapter_config.json` and
   `adapter_model.safetensors` are present and covered by the manifest.
+- Validate T0-03 callback/control bodies and cross-field state rules before sending or acting.
+  Persist `callbackId` plus exact body bytes, reuse both on retry and reject callback-ID reuse with
+  different bytes or a conflicting terminal transition.
+- Treat the Backend control response as authoritative and fail closed on missing, malformed,
+  backward, ambiguous or cancel-reversing revisions. Never publish success after a valid cancel
+  action.
 - Send the terminal Backend callback before deleting the SQS message.
 - Clear scale-in protection only after the message is resolved safely.
-- Implement a worker-visible cancel check; a database-only cancel flag is insufficient.
+- Poll the frozen worker-visible control endpoint during visibility/checkpoint heartbeat; a
+  database-only cancel flag is insufficient.
 - Start with On-Demand. Add Spot only after interruption/resume tests pass.
 - Do not connect a Training worker directly to RDS.
 
@@ -60,9 +73,9 @@ and explain why the other is unaffected.
 
 The frozen W0 v1 contract sources are:
 
-- `routeMap/contracts/w0/model-manifest.schema.json`;
-- `routeMap/contracts/w0/artifact-manifest.schema.json`;
-- `routeMap/contracts/w0/ready-marker.schema.json`.
+- `contracts/w0/model-manifest.schema.json`;
+- `contracts/w0/artifact-manifest.schema.json`;
+- `contracts/w0/ready-marker.schema.json`.
 
 Each adapter manifest includes:
 

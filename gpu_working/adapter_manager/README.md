@@ -1,8 +1,8 @@
 # Working Adapter Manager
 
 This directory contains the W1 local implementation of the private service between Backend and
-vLLM. It consumes the frozen W0 contracts under `routeMap/contracts/w0/`; it does not redefine
-those contracts.
+vLLM. It consumes the shared frozen W0 contracts under `contracts/w0/`; it does not redefine those
+contracts.
 
 ## W1 stages
 
@@ -71,17 +71,16 @@ Secret values are resolved at runtime and are never accepted as environment conf
 The repository's `appDev` environment currently contains the pinned development dependencies.
 
 ```text
-conda run -n appDev ruff format --check services/working/adapter_manager
-conda run -n appDev ruff check services/working/adapter_manager
-PYTHONPATH=services/working/adapter_manager/src \
+conda run -n appDev ruff format --check gpu_working/adapter_manager
+conda run -n appDev ruff check gpu_working/adapter_manager
+PYTHONPATH=gpu_working/adapter_manager/src \
   conda run -n appDev mypy \
-  --config-file services/working/adapter_manager/pyproject.toml \
-  services/working/adapter_manager/src
+  --config-file gpu_working/adapter_manager/pyproject.toml \
+  gpu_working/adapter_manager/src
 PYTHONDONTWRITEBYTECODE=1 \
-  PYTHONPATH=services/working/adapter_manager/src \
-  conda run -n appDev pytest -q services/working/adapter_manager/tests
+  PYTHONPATH=gpu_working/adapter_manager/src \
+  conda run -n appDev pytest -q gpu_working/adapter_manager/tests
 ```
 
 The tests are unit, contract and local integration evidence using filesystem and in-process
 S3/vLLM fakes. They are not AWS integration, GPU smoke, benchmark or production verification.
-

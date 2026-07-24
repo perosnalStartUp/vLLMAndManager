@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.personal-lora.internal/t0/source-lineage.schema.json",
+  "title": "Personal LoRA source lineage v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "datasetId",
+    "userId",
+    "sourceId",
+    "sourceObjectKey",
+    "sourceSha256"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "source-lineage-v1"
+    },
+    "datasetId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "userId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "sourceId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "sourceObjectKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^datasets/.+/source/.+/.+\\.md$"
+    },
+    "sourceSha256": {
+      "$ref": "#/$defs/sha256"
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

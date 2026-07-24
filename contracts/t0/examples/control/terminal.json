@@ -1,0 +1,11 @@
+{
+  "action": "terminal",
+  "jobId": "00000000-0000-4000-8000-000000000001",
+  "loraId": "00000000-0000-4000-8000-000000000003",
+  "revision": 3,
+  "schemaVersion": "training-control-v1",
+  "status": "canceled",
+  "terminalEventId": "00000000-0000-4000-8000-00000000000b",
+  "updatedAt": "2026-07-23T21:46:00-04:00",
+  "userId": "00000000-0000-4000-8000-000000000002"
+}

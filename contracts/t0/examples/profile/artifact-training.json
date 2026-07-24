@@ -1,0 +1,41 @@
+{
+  "hyperparameters": {
+    "assistantOnlyLoss": true,
+    "computeDtype": "bfloat16",
+    "epochs": 1,
+    "gradientAccumulationSteps": 16,
+    "gradientCheckpointing": true,
+    "learningRate": 0.0002,
+    "loadIn4Bit": true,
+    "maxGradNorm": 1.0,
+    "maxSequenceTokens": 2048,
+    "maxTokensPerJob": 20480000,
+    "maxTotalRecords": 10000,
+    "optimizer": "paged_adamw_8bit",
+    "packing": false,
+    "perDeviceTrainBatchSize": 1,
+    "profileSchemaVersion": "training-profile-v1",
+    "quantType": "nf4",
+    "scheduler": "cosine",
+    "seed": 42,
+    "useDoubleQuant": true,
+    "warmupRatio": 0.03,
+    "weightDecay": 0.0
+  },
+  "lora": {
+    "alpha": 16,
+    "dropout": 0.05,
+    "rank": 8,
+    "targetModules": [
+      "down_proj",
+      "gate_proj",
+      "k_proj",
+      "o_proj",
+      "q_proj",
+      "up_proj",
+      "v_proj"
+    ]
+  },
+  "method": "qlora",
+  "profile": "qwen-7b-qlora-v1"
+}

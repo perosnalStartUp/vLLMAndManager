@@ -35,7 +35,7 @@ The GPU repository must not become a second business database or authorization a
 
 ## 3. Model Settings
 
-The W0 model contract is frozen in `routeMap/contracts/w0/model-manifest.schema.json` and its
+The W0 model contract is frozen in `contracts/w0/model-manifest.schema.json` and its
 checked example manifest:
 
 ```yaml
@@ -150,6 +150,13 @@ checkpoints/<jobId>/
 
 Temporary uploaded source objects and durable paired datasets are different assets.
 
+The frozen T0-02 dataset boundary is the four-schema package under `contracts/t0/`:
+`source-lineage.schema.json`, `normalized-record.schema.json`, `paired-record.schema.json` and
+`dataset-manifest.schema.json`. JSONL uses canonical UTF-8 bytes with sorted keys, compact
+separators and one trailing LF per record. A dataset is accepted only when exact-byte checksums,
+lineage identities, configured-bucket paths and non-empty source-disjoint train/eval splits agree
+across `raw.jsonl`, `processed.jsonl` and `dataset_manifest.json`.
+
 `adapterOutputPrefix` in the training message is the job parent ending at `<jobId>/`. Training
 chooses `<artifactVersion>`, publishes the complete immutable child directory, and returns that
 exact directory plus the exact-manifest-byte SHA-256 to Backend. One URI identifies the directory;
@@ -160,6 +167,7 @@ JSON and safetensors do not receive separate database paths.
 Current training queue fields:
 
 ```text
+schemaVersion
 jobId
 userId
 loraId
@@ -171,6 +179,13 @@ checkpointPrefix
 sourceObjectKeys
 callbackPath
 ```
+
+The frozen T0-01 queue envelope is `contracts/t0/training-job.schema.json`. It requires
+`schemaVersion=training-job-v1`, is limited to 65,536 UTF-8 bytes and binds all S3 paths, source
+keys and the callback path to the configured bucket and message identities. These transport limits
+do not resolve the separate dataset-content and training-capacity limits. T0-02 now supplies
+fail-closed dataset contract maxima; T0-04 must still freeze the lower operational/training profile
+limits selected from real workload and GPU evidence.
 
 Current terminal states:
 
@@ -192,6 +207,15 @@ artifactSha256
 `s3://<configured-bucket>/adapters/<userId>/<jobId>/<artifactVersion>/`.
 `artifactSha256` is the lowercase SHA-256 of the exact final `artifact_manifest.json` bytes.
 
+The frozen T0-03 control surface is `contracts/t0/training-control.openapi.json` with its three
+referenced JSON Schemas. Training posts status to the T0-01 `callbackPath` with an
+`Idempotency-Key` equal to the persisted `callbackId`; retries reuse the same ID and exact body
+bytes. Backend acknowledges `accepted` or `duplicate`. The authoritative cancel read is
+`GET /api/v1/internal/training-jobs/<jobId>` and returns an unambiguous
+`continue`, `cancel` or `terminal` action with a monotonic revision. Cancellation cannot revert to
+continue, and a terminal event cannot change. Authentication is runtime-injected bearer material,
+never queue/body/fixture data.
+
 If the shared bucket uses S3 Versioning, request-time Backend prefix deletion creates delete
 markers. Terraform must define explicit reviewed retention/expiration for noncurrent adapter
 versions and expired delete markers; it must not apply adapter cleanup policy to durable datasets.
@@ -204,7 +228,7 @@ POST /v1/chat/completions
 ```
 
 The frozen Version 0 request, response and error shapes are in
-`routeMap/contracts/w0/working-api.openapi.json`.
+`contracts/w0/working-api.openapi.json`.
 
 The vLLM-compatible transport uses vLLM field names where compatibility requires them. New
 product-owned APIs and callbacks use camelCase.

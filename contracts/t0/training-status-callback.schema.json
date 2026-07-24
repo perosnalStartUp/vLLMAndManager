@@ -1,0 +1,296 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.personal-lora.internal/t0/training-status-callback.schema.json",
+  "title": "Personal LoRA Training status callback v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "callbackId",
+    "jobId",
+    "userId",
+    "loraId",
+    "attemptId",
+    "status",
+    "occurredAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "training-status-callback-v1"
+    },
+    "callbackId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "jobId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "userId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "loraId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "attemptId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "status": {
+      "enum": [
+        "running",
+        "succeeded",
+        "failed",
+        "canceled"
+      ]
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "stage": {
+      "enum": [
+        "validating",
+        "dataset",
+        "training",
+        "evaluating",
+        "publishing"
+      ]
+    },
+    "adapterS3Uri": {
+      "$ref": "#/$defs/s3Prefix"
+    },
+    "artifactVersion": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "artifactSha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "errorCode": {
+      "enum": [
+        "INVALID_JOB",
+        "INVALID_DATASET",
+        "MODEL_INCOMPATIBLE",
+        "OWNERSHIP_LOST",
+        "TRAINING_FAILED",
+        "EVALUATION_FAILED",
+        "ARTIFACT_PUBLICATION_FAILED",
+        "CANCEL_CHECK_FAILED",
+        "INTERNAL_ERROR"
+      ]
+    },
+    "errorMessage": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048
+    },
+    "retryable": {
+      "type": "boolean"
+    },
+    "cancelReason": {
+      "enum": [
+        "user_requested",
+        "administrative",
+        "superseded"
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "status": {
+          "const": "running"
+        }
+      },
+      "required": [
+        "stage"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "adapterS3Uri"
+            ]
+          },
+          {
+            "required": [
+              "artifactVersion"
+            ]
+          },
+          {
+            "required": [
+              "artifactSha256"
+            ]
+          },
+          {
+            "required": [
+              "errorCode"
+            ]
+          },
+          {
+            "required": [
+              "errorMessage"
+            ]
+          },
+          {
+            "required": [
+              "retryable"
+            ]
+          },
+          {
+            "required": [
+              "cancelReason"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "succeeded"
+        }
+      },
+      "required": [
+        "adapterS3Uri",
+        "artifactVersion",
+        "artifactSha256"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "stage"
+            ]
+          },
+          {
+            "required": [
+              "errorCode"
+            ]
+          },
+          {
+            "required": [
+              "errorMessage"
+            ]
+          },
+          {
+            "required": [
+              "retryable"
+            ]
+          },
+          {
+            "required": [
+              "cancelReason"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "failed"
+        }
+      },
+      "required": [
+        "errorCode",
+        "errorMessage",
+        "retryable"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "stage"
+            ]
+          },
+          {
+            "required": [
+              "adapterS3Uri"
+            ]
+          },
+          {
+            "required": [
+              "artifactVersion"
+            ]
+          },
+          {
+            "required": [
+              "artifactSha256"
+            ]
+          },
+          {
+            "required": [
+              "cancelReason"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "canceled"
+        }
+      },
+      "required": [
+        "cancelReason"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "stage"
+            ]
+          },
+          {
+            "required": [
+              "adapterS3Uri"
+            ]
+          },
+          {
+            "required": [
+              "artifactVersion"
+            ]
+          },
+          {
+            "required": [
+              "artifactSha256"
+            ]
+          },
+          {
+            "required": [
+              "errorCode"
+            ]
+          },
+          {
+            "required": [
+              "errorMessage"
+            ]
+          },
+          {
+            "required": [
+              "retryable"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "s3Prefix": {
+      "type": "string",
+      "minLength": 9,
+      "maxLength": 2048,
+      "pattern": "^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]/[^?#]+/$"
+    }
+  },
+  "x-maxUtf8Bytes": 65536,
+  "x-maxErrorMessageUtf8Bytes": 2048
+}

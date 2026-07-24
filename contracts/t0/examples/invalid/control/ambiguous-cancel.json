@@ -1,0 +1,10 @@
+{
+  "action": "cancel",
+  "jobId": "00000000-0000-4000-8000-000000000001",
+  "loraId": "00000000-0000-4000-8000-000000000003",
+  "revision": 2,
+  "schemaVersion": "training-control-v1",
+  "status": "running",
+  "updatedAt": "2026-07-23T21:45:30-04:00",
+  "userId": "00000000-0000-4000-8000-000000000002"
+}

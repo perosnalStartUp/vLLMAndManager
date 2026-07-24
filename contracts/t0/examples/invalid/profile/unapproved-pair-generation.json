@@ -1,0 +1,11 @@
+{
+  "baseProfile": "qwen-7b-qlora-v1",
+  "mutation": {
+    "path": [
+      "pairGeneration"
+    ],
+    "value": {
+      "method": "closed-source-synthesis"
+    }
+  }
+}

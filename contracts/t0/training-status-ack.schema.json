@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.personal-lora.internal/t0/training-status-ack.schema.json",
+  "title": "Personal LoRA Training status callback acknowledgement v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "callbackId",
+    "jobId",
+    "status",
+    "disposition"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "training-status-ack-v1"
+    },
+    "callbackId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "jobId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "status": {
+      "enum": [
+        "running",
+        "succeeded",
+        "failed",
+        "canceled"
+      ]
+    },
+    "disposition": {
+      "enum": [
+        "accepted",
+        "duplicate"
+      ]
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    }
+  },
+  "x-maxUtf8Bytes": 16384
+}

@@ -1,0 +1,13 @@
+{
+  "attemptId": "00000000-0000-4000-8000-000000000007",
+  "callbackId": "00000000-0000-4000-8000-00000000000a",
+  "errorCode": "TRAINING_FAILED",
+  "errorMessage": "Synthetic failure; no user content.",
+  "jobId": "00000000-0000-4000-8000-000000000001",
+  "loraId": "00000000-0000-4000-8000-000000000003",
+  "occurredAt": "2026-07-23T21:46:00-04:00",
+  "retryable": true,
+  "schemaVersion": "training-status-callback-v1",
+  "status": "failed",
+  "userId": "00000000-0000-4000-8000-000000000002"
+}

@@ -88,8 +88,11 @@ class ContractValidator:
 
     @classmethod
     def from_repository(cls) -> ContractValidator:
-        repository_root = Path(__file__).resolve().parents[5]
-        return cls(repository_root / "routeMap" / "contracts" / "w0")
+        for candidate in Path(__file__).resolve().parents:
+            contract_root = candidate / "contracts" / "w0"
+            if contract_root.is_dir():
+                return cls(contract_root)
+        raise RuntimeError("cannot locate the repository W0 contract package")
 
     def validate_model_manifest(self, data: bytes) -> dict[str, Any]:
         model = strict_json_object(data, "model manifest")

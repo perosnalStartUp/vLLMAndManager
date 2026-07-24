@@ -18,8 +18,16 @@ from adapter_manager.contracts import runtime_lora_name
 from adapter_manager.source import DownloadResult, SourceNotFound, SourceTooLarge
 from adapter_manager.vllm import RuntimeReply, RuntimeStream
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
-W0_EXAMPLES = REPOSITORY_ROOT / "routeMap" / "contracts" / "w0" / "examples"
+
+def _find_repository_root() -> Path:
+    for candidate in Path(__file__).resolve().parents:
+        if (candidate / "contracts" / "w0").is_dir():
+            return candidate
+    raise RuntimeError("cannot locate the repository W0 contract package")
+
+
+REPOSITORY_ROOT = _find_repository_root()
+W0_EXAMPLES = REPOSITORY_ROOT / "contracts" / "w0" / "examples"
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,7 +170,7 @@ def settings(tmp_path: Path) -> Settings:
         vllm_internal_base_url="http://vllm.internal:8000",
         auth_mode="private-http-no-secret",
         working_api_key_secret_id=None,
-        w0_contract_root=REPOSITORY_ROOT / "routeMap" / "contracts" / "w0",
+        w0_contract_root=REPOSITORY_ROOT / "contracts" / "w0",
         cache_root=tmp_path / "cache",
         max_lora_rank=16,
         max_manifest_bytes=1024 * 1024,
