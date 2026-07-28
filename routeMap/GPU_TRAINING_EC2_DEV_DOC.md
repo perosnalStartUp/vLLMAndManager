@@ -7,27 +7,27 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-07-23T22:12:36-04:00 |
-| Phase | T0 — design and development controls |
-| Status | T0-01 through T0-04 contracts locally verified; T0 complete locally |
-| Branch | `T0_dev` |
-| Current/base commit | `ba07cb2` |
+| Last updated | 2026-07-27T20:17:41-04:00 |
+| Phase | T3 — runtime/evaluation preparation |
+| Status | T1 fake-only pipeline and T2 local worker verified; real Qwen/GPU/AWS remain unverified |
+| Branch | `main` |
+| Current/base commit | `a3156a4` |
 | Resulting commit | `uncommitted` |
 | PR | N/A — no Git remote/PR detected |
-| Last verified environment | local contract workspace; Python 3.13.7; Ruff 0.15.18, Mypy 2.1.0 and standard-library validators |
-| Last verified outcome | Four T0 validators, 65 combined tests, Ruff, strict Mypy and W0 validator/8 regressions pass |
+| Last verified environment | local macOS arm64; `appDev` Python 3.11.14; Ruff 0.15.18; Mypy 2.1.0; pytest 9.1.0; deterministic S3/GPU/event fakes |
+| Last verified outcome | Training worker format/lint/strict-Mypy and 117 tests pass, including privacy-bounded stdout/S3 log failure isolation; no AWS/GPU execution |
 | AWS resources changed | none |
-| Current blocker | none for local T0; pair-generation/privacy approval gates T1-03 and real-GPU profile evidence remains T3 work |
-| Next concrete step | implement T1-01 Dataset Builder scaffold |
+| Current blocker | real pair generation lacks product/privacy approval; real Qwen/GPU/Working evidence requires an approved target runtime |
+| Next concrete step | use the separately arranged target AWS GPU runtime to verify candidate training, CUDA metrics, S3 log collection and Working compatibility |
 
 ## Milestones
 
 | ID | Milestone | Status | Started | Verified/Deployed | Evidence |
 |---|---|---|---|---|---|
 | T0 | Freeze queue/dataset/artifact/callback/profile contracts | verified | 2026-07-22 | 2026-07-23 | shared W0 plus all four T0 contract slices, 65 tests and static gates pass locally |
-| T1 | Dataset Builder and tiny fixture | not started | — | — | — |
-| T2 | Local worker idempotency/checkpoint/callback | not started | — | — | — |
-| T3 | Real Qwen 7B train and vLLM load smoke | not started | — | — | — |
+| T1 | Dataset Builder and tiny fixture | verified fake-only | 2026-07-27 | 2026-07-27 | 80 tests plus byte-exact tiny-fixture rebuild; real pair generation remains privacy-blocked |
+| T2 | Local worker idempotency/checkpoint/callback | verified locally | 2026-07-27 | 2026-07-27 | 117 worker/evaluation/observability tests; frozen T0/W0 regression remains locally required |
+| T3 | Real Qwen 7B train and vLLM load smoke | in progress | 2026-07-27 | — | fail-closed evaluation/Working evidence gate implemented with fakes; no real GPU/model/Working run |
 | T4 | Training AMI, SQS/ASG and scale-from-zero | not started | — | — | — |
 | T5 | Failure drills, observability and runbook | not started | — | — | — |
 
@@ -41,6 +41,11 @@
 | Local T0 contract workspace | Python 3.13.7; Ruff 0.15.18; Mypy 2.1.0; synthetic redacted dataset fixtures | 2026-07-23 | T0-01/T0-02 validators, Ruff, strict Mypy and 28 combined contract tests passed; W0 validator/8-test regression passed |
 | Local T0 contract workspace | Python 3.13.7; Ruff 0.15.18; Mypy 2.1.0; synthetic callback/control fixtures | 2026-07-23 | T0-01/T0-02/T0-03 validators, Ruff, strict Mypy and 47 combined contract tests passed; W0 validator/8-test regression passed |
 | Local T0 contract workspace | Python 3.13.7; `appDev` Python 3.11.14 with Ruff 0.15.18/Mypy 2.1.0; synthetic profile fixtures | 2026-07-23 | T0-01 through T0-04 validators, 65 combined tests, Ruff/strict-Mypy and W0 validator/8-test regression passed |
+| Local T1 Dataset Builder workspace | `appDev` Python 3.11.14; setuptools 80.9.0; Ruff 0.15.18; Mypy 2.1.0; pytest 9.1.0 | 2026-07-27 | T1-01 standard-library package built; format/lint/strict-Mypy, 27 unit tests and local preflight passed; T0/W0 regressions passed |
+| Local T1 normalization workspace | `appDev` Python 3.11.14; deterministic tokenizer fake and offset adapter; no real Qwen tokenizer asset | 2026-07-27 | T1-02 format/lint/strict-Mypy, 62 combined Dataset Builder tests and wheel/preflight passed; T0 65/W0 8 regressions passed |
+| Local T1 fake-only pipeline workspace | Python 3.13.7; deterministic pair/token fakes; no model/provider call | 2026-07-27 | T1-03/T1-04 privacy gate, pair validation, dedupe, source-disjoint split, atomic publication and byte-exact tiny fixture passed 80 tests |
+| Local T2 worker workspace | Python 3.13.7; in-memory SQS/S3/HTTP/control/state/GPU fakes | 2026-07-27 | format/lint/strict-Mypy and 72 tests passed; T0-01 through T0-04 and W0 validators passed; no AWS/GPU/Working runtime used |
+| Local Training observability workspace | `appDev` Python 3.11.14; in-memory immutable S3 and CUDA-progress fakes | 2026-07-27 | format/lint/strict-Mypy and 117 worker tests passed; stdout/S3 JSONL, retry, privacy allowlist and log-failure isolation covered; no AWS/GPU run |
 
 ## Development Log
 
@@ -527,6 +532,321 @@
     been integration-tested.
 - Next step: implement T1-01 Dataset Builder scaffolding while retaining the T1-03 privacy gate.
 
+### 2026-07-27T18:33:14-04:00 — Scaffold and locally verify the T1-01 Dataset Builder package
+
+- Scope: Training-only Dataset Builder package boundary, local configuration/I/O adapters and
+  development records; T1-02 transformations, T1-03 pairing, shared contract bytes and Working
+  runtime behavior are unchanged.
+- Branch: `main`.
+- Base/current commit: `a3156a4`.
+- Resulting commit: `uncommitted`.
+- PR: N/A — no Git remote/PR detected.
+- AWS environment: none.
+- Work completed:
+  - Added `gpu_training/dataset_builder/` as an installable Python 3.11–3.13 package with a
+    standard-library runtime, setuptools 80.9.0 build pin and exact Ruff/Mypy/pytest development
+    locks.
+  - Added frozen typed configuration for absolute, pairwise non-overlapping source, scratch,
+    durable-output and T0-contract roots.
+  - Required the configured contract root to contain all four frozen T0-02 dataset schema files.
+  - Added storage-neutral typed source/output ports plus local filesystem implementations.
+  - Confined local object names beneath configured roots, rejected traversal/backslashes/noncanonical
+    segments and symlink escapes, and bounded source reads before returning bytes.
+  - Made local output create-only and exact-byte: mode-0600 temporary files are flushed/fsynced,
+    atomically hard-linked into place and never overwrite an existing object.
+  - Added a deterministic read-only `dataset-builder preflight` CLI, package README and 27 unit
+    tests covering configuration, dependency pins, paths, symlinks, byte bounds, immutable output
+    and CLI errors.
+  - Updated the Training design boundary and Version 0 PR roadmap.
+- Observable effect:
+  - T1-02 can implement deterministic normalization/chunking against typed ports without importing
+    an AWS SDK or coupling transformation logic to local paths.
+  - Local preflight verifies configuration and frozen dataset-contract presence without creating
+    workspace/output directories or reading source content.
+  - No normalization, chunking, pair generation, dataset publication, source-content logging,
+    AWS call, model call, GPU operation, AMI or infrastructure change was introduced.
+- Verification:
+  - `conda run -n appDev ruff format --check gpu_training/dataset_builder` → 11 files formatted.
+  - `conda run -n appDev ruff check gpu_training/dataset_builder` → passed.
+  - `PYTHONPATH=gpu_training/dataset_builder/src conda run -n appDev mypy --strict
+    --config-file gpu_training/dataset_builder/pyproject.toml
+    gpu_training/dataset_builder/src gpu_training/dataset_builder/tests` → no issues in 11 files.
+  - `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=gpu_training/dataset_builder/src
+    conda run -n appDev pytest -q gpu_training/dataset_builder/tests` → 27 tests passed.
+  - `conda run -n appDev python -m pip wheel --no-deps --no-build-isolation
+    --wheel-dir /tmp gpu_training/dataset_builder` →
+    `personal_lora_dataset_builder-0.1.0-py3-none-any.whl` built successfully with SHA-256
+    `febaf205bb24fb9ca61d311c4b8fc6862aab919eacf7c76e81513d9607553582`.
+  - Actual `python3 -m dataset_builder preflight` against the repository T0 contract root →
+    one `status=ready` JSON line; workspace/output roots remained absent.
+  - `conda run -n appDev python -m pip check` → no broken requirements.
+  - All four T0 validators and 65 tests → passed.
+  - W0 validator and 8 tests → passed.
+  - `git diff --check` plus focused secret and trailing-whitespace scans → passed.
+  - AWS/GPU/provider integration: not run because T1-01 has no AWS, GPU or provider dependency.
+- Files/artifacts:
+  - `gpu_training/dataset_builder/README.md`
+  - `gpu_training/dataset_builder/pyproject.toml`
+  - `gpu_training/dataset_builder/requirements.lock`
+  - `gpu_training/dataset_builder/requirements-dev.lock`
+  - `gpu_training/dataset_builder/src/dataset_builder/`
+  - `gpu_training/dataset_builder/tests/`
+  - `routeMap/GPU_TRAINING_EC2_DESIGN.md`
+  - `routeMap/GPU_TRAINING_EC2_PR_VERSION0.md`
+  - `routeMap/GPU_TRAINING_EC2_DEV_DOC.md`
+- Known limitations:
+  - The package has only the T1-01 boundary; normalization, chunking, stable record IDs and
+    tokenizer-aware limits remain T1-02.
+  - Local filesystem adapters are unit evidence, not S3/AWS integration or durable distributed
+    publication evidence.
+  - Pair-generation/privacy approval is absent; T1-03 must remain fake-only.
+- Next step: implement T1-02 deterministic source normalization and tokenizer-aware chunking
+  through the typed ports.
+
+### 2026-07-27T18:50:28-04:00 — Implement and locally verify T1-02 normalization and chunking
+
+- Scope: Training-only deterministic Markdown normalization, tokenizer-boundary chunking,
+  T0-compatible normalized records and rejection reporting; pair generation, complete dataset
+  publication, shared contract bytes and Working runtime behavior are unchanged.
+- Branch: `main`.
+- Base/current commit: `a3156a4`.
+- Resulting commit: `uncommitted`.
+- PR: N/A — no Git remote/PR detected.
+- AWS environment: none.
+- Work completed:
+  - Added canonical source identity validation for the frozen
+    `datasets/<user>/<dataset>/source/<source>/<filename>.md` boundary.
+  - Added exact-byte source hashing and explicit UTF-8 BOM, line-ending, Unicode NFC, control
+    character, trailing-whitespace and blank-line normalization rules.
+  - Required the exact frozen Qwen tokenizer repository/revision identity and added a typed
+    token-boundary port plus an offset-mapping adapter with special tokens disabled.
+  - Chunked only at validated token ends while preserving the exact normalized text without
+    overlap or truncation.
+  - Implemented the frozen T0-02 content/lineage hashes, stable chunk IDs and canonical sorted raw
+    JSONL bytes.
+  - Added explicit source/chunk limits bounded by the 2,048-token profile and T0 byte/count maxima.
+  - Added stable content-free rejection codes/reports and all-or-nothing behavior for a source and
+    raw rendering.
+  - Rejected duplicate source identities, mixed user/dataset scope, oversized datasets and
+    malformed tokenizer boundaries before returning publishable raw bytes.
+  - Added bounded reads through the existing storage-neutral `SourceReader` port and retained the
+    local adapter's filesystem-specific error family.
+  - Added 35 focused normalization/tokenization tests, bringing the combined Dataset Builder suite
+    from 27 to 62 tests.
+- Observable effect:
+  - Callers can read one canonical `.md` source through a source port, deterministically normalize
+    and chunk it, and obtain T0-compatible source lineage/normalized records or a stable rejection.
+  - Repeated accepted inputs render identical canonical `raw.jsonl` bytes; any rejected input
+    prevents raw rendering, and no output writer is invoked by T1-02.
+  - No pair generation, complete dataset/manifest publication, private source fixture, model or
+    provider call, AWS action, GPU operation, AMI or infrastructure change was introduced.
+- Verification:
+  - `conda run -n appDev ruff format --check gpu_training/dataset_builder` → 15 files formatted.
+  - `conda run -n appDev ruff check gpu_training/dataset_builder` → passed.
+  - `PYTHONPATH=gpu_training/dataset_builder/src conda run -n appDev mypy --strict
+    gpu_training/dataset_builder/src gpu_training/dataset_builder/tests` → no issues in 15 files.
+  - `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=gpu_training/dataset_builder/src
+    conda run -n appDev pytest -q gpu_training/dataset_builder/tests` → 62 tests passed.
+  - `conda run -n appDev python -m pip wheel --no-deps --no-build-isolation ...` →
+    `personal_lora_dataset_builder-0.1.0-py3-none-any.whl` built successfully with SHA-256
+    `c9d6191af6594895d4465fe4173f495d510c3e51df311b6e07ba06914d14be0a`.
+  - Actual `python -m dataset_builder preflight` against the repository T0 contract root →
+    one `status=ready` JSON line; workspace/output roots remained absent.
+  - `conda run -n appDev python -m pip check` → no broken requirements.
+  - T0 Ruff/strict-Mypy, all four validators and 65 tests → passed.
+  - W0 validator and 8 tests → passed.
+  - Real pinned Qwen tokenizer, AWS, GPU and provider integration: not run.
+- Files/artifacts:
+  - `gpu_training/dataset_builder/README.md`
+  - `gpu_training/dataset_builder/requirements.lock`
+  - `gpu_training/dataset_builder/src/dataset_builder/normalization.py`
+  - `gpu_training/dataset_builder/src/dataset_builder/tokenization.py`
+  - `gpu_training/dataset_builder/src/dataset_builder/ports.py`
+  - `gpu_training/dataset_builder/src/dataset_builder/filesystem.py`
+  - `gpu_training/dataset_builder/src/dataset_builder/__init__.py`
+  - `gpu_training/dataset_builder/tests/test_normalization.py`
+  - `gpu_training/dataset_builder/tests/test_tokenization.py`
+  - `routeMap/GPU_TRAINING_EC2_DESIGN.md`
+  - `routeMap/GPU_TRAINING_EC2_PR_VERSION0.md`
+  - `routeMap/GPU_TRAINING_EC2_DEV_DOC.md`
+- Known limitations:
+  - Tests use a deterministic character-boundary fake to exercise chunking and independently test
+    the offset adapter. The actual pinned Qwen tokenizer asset was not loaded, and no character
+    count is claimed as a Qwen token count.
+  - T1-02 returns canonical raw bytes but does not publish a complete dataset, manifest or quality
+    report; T1-04 owns atomic final publication.
+  - Pair-generation/privacy approval is absent. T1-03 must remain fake-only and cannot be reported
+    complete with a real method until that approval exists.
+  - Local filesystem behavior is not S3/AWS or distributed durability evidence.
+- Next step: obtain explicit product/privacy direction for T1-03; until then only its interface and
+  deterministic fake may be developed.
+
+### 2026-07-27T19:30:44-04:00 — Complete the fake-only T1 dataset pipeline and tiny fixture
+
+- Scope: Training-only pair-builder boundary, deterministic synthetic implementation, paired
+  dataset validation, dedupe/split/reporting and local immutable publication; no approved real
+  pair generator, provider, AWS or GPU was introduced.
+- Branch: `main`.
+- Base/current commit: `a3156a4`.
+- Resulting commit: `uncommitted`.
+- PR: N/A — no Git remote/PR detected.
+- AWS environment: none.
+- Work completed:
+  - Added an explicit pair-builder identity/privacy interface and rejected local-model or external
+    private-data modes before source text can reach a builder.
+  - Added only `DeterministicFakePairBuilder`; its output is synthetic hash-derived fixture text
+    and it never receives source text.
+  - Added exact T0 pair/content/lineage identities, canonical `processed.jsonl`, deduplication,
+    source-disjoint deterministic train/eval assignment and frozen profile record/token limits.
+  - Added `dataset_manifest.json` and `quality_report.json` construction with exact file hashes,
+    record counts and an explicit `syntheticOnly` identity.
+  - Required `fixture-*` dataset versions and explicit opt-in before synthetic publication.
+  - Added create-only local bundle publication using private staging files, fsync and one atomic
+    directory rename; incomplete or existing destinations are never overwritten.
+  - Checked in a two-source synthetic `fixtures/tiny` bundle and a rebuild/check script.
+- Observable effect:
+  - T2 has a deterministic, source-disjoint, T0-valid fixture for worker tests.
+  - No real or private training pair quality is claimed. Real pair generation remains blocked on
+    explicit product/privacy approval.
+- Verification:
+  - Ruff format/lint and strict Mypy over Dataset Builder source/tests/scripts → passed.
+  - Dataset Builder pytest → 80 tests passed.
+  - `build_tiny_fixture.py --check` →
+    `{"fileCount":4,"fixture":"tiny","status":"verified","syntheticOnly":true}`.
+  - Exact fixture hashes:
+    - `raw.jsonl`:
+      `42453c0c7977f836f3dcfa2ebf9250aa1858dcaaadd4471c43cea9dcd49ceabd`;
+    - `processed.jsonl`:
+      `1e3f5649d90e670b542e0feb6b363cc1170b735eb2c8153e1f5424f64539f4fc`;
+    - `dataset_manifest.json`:
+      `7a5adb4df4ca4cdb51a06cfdb01173d885b65375b44c12b5e5a4c45584150382`;
+    - `quality_report.json`:
+      `285a1dd5dbc9733351a89508181464e6857939c47c8a0b80c27585fea53ecfd1`.
+  - Real tokenizer, provider, AWS and GPU integration: not run.
+- Files/artifacts:
+  - `gpu_training/dataset_builder/src/dataset_builder/pairing.py`
+  - `gpu_training/dataset_builder/src/dataset_builder/dataset.py`
+  - `gpu_training/dataset_builder/src/dataset_builder/fixture.py`
+  - `gpu_training/dataset_builder/scripts/build_tiny_fixture.py`
+  - `gpu_training/dataset_builder/fixtures/tiny/`
+  - related ports/filesystem/tests/README files
+- Known limitations:
+  - The fixture tokenizer/sequence counters are clearly named fakes and provide no Qwen token
+    evidence.
+  - Pair quality and privacy approval remain unresolved for non-fixture datasets.
+  - Local atomic rename is not S3 distributed publication evidence.
+- Next step: consume the frozen fixture through the local T2 worker.
+
+### 2026-07-27T19:30:44-04:00 — Implement and locally verify the T2 replay-safe worker core
+
+- Scope: Training-only T2-01 through T2-07 worker behavior plus the fail-closed T3 evaluation
+  boundary; AWS adapters, real trainer, container, AMI and Working runtime remain outside this
+  local evidence.
+- Branch: `main`.
+- Base/current commit: `a3156a4`.
+- Resulting commit: `uncommitted`.
+- PR: N/A — no Git remote/PR detected.
+- AWS environment: none.
+- Work completed:
+  - Added strict bounded `training-job-v1` parsing before ownership and a one-message long-poll
+    boundary.
+  - Added immutable job identity, optimistic state transitions, persisted authoritative-control
+    bytes across redelivery and explicit externally-terminal stale-message resolution.
+  - Added visibility renewal with bounded failure and permanent ownership loss that blocks READY
+    and success.
+  - Added checkpoint payload-before-manifest commit, checksum/profile/job validation and exact-byte
+    resume.
+  - Added trainer safe points for in-training heartbeat/control checks and cancellation.
+  - Loaded bounded datasets only through the exact frozen T0-02 validator; synthetic fixtures are
+    disabled unless explicitly enabled for local tests.
+  - Added safetensors-only artifact output checks, W0-compatible exact manifest hashing,
+    create-only files and manifest, commit guard and READY-last publication.
+  - Added exact callback construction/ack validation, bounded exponential retry, persisted
+    terminal callback bytes, state-before-delete ordering and exact duplicate replay.
+  - Added a required evaluation gate that blocks publication unless trainer loss is finite and
+    below a caller-supplied threshold, saved PEFT reload evidence passes fixed smokes and a
+    production-matching Working load/chat/unload result matches the frozen model identity.
+- Observable effect:
+  - Deterministic local fakes exercise malformed jobs/datasets, duplicate delivery, callback and
+    delete crash points, cancellation races, checkpoint resume, control revision regression,
+    heartbeat loss, partial publication and evaluation failure without producing two READY
+    artifacts.
+  - The evaluation gate has no production quality default; deployment must supply an approved
+    threshold. Fake evidence is unit evidence only.
+- Verification:
+  - Ruff format/lint → passed.
+  - Strict Mypy → no issues in 26 source/test files.
+  - Worker/evaluation pytest → 72 tests passed.
+  - Dataset Builder pytest → 80 tests passed.
+  - Tiny fixture byte check → passed.
+  - T0-01, T0-02, T0-03, T0-04 and W0 standalone validators → passed.
+  - Real SQS/S3/HTTP/ASG, durable distributed state, real Qwen tokenizer/training, PEFT reload,
+    Working vLLM, container, GPU, AMI and AWS verification: not run.
+- Files/artifacts:
+  - `gpu_training/worker/`
+  - `gpu_training/dataset_builder/README.md`
+  - `routeMap/GPU_TRAINING_EC2_DESIGN.md`
+  - `routeMap/GPU_TRAINING_EC2_PR_VERSION0.md`
+  - `routeMap/GPU_TRAINING_EC2_DEV_DOC.md`
+- Known limitations:
+  - Runtime integrations are typed ports backed only by local fakes.
+  - `InMemoryJobStateStore` is not a production durable/conditional store.
+  - No real trainer dependency set, image digest, AMI ID, GPU measurement or quality threshold has
+    been verified.
+  - The Working compatibility port does not itself prove a production vLLM load; only a real
+    implementation/result can satisfy T3-04.
+- Next step: package candidate runtime inputs and implement real integrations, then stop at the
+  explicit AWS/GPU deployment-validation gate.
+
+### 2026-07-27T20:17:41-04:00 — Add privacy-bounded Training progress logs and S3 archive
+
+- Scope: Training worker observability and Training design/development records; no AWS
+  infrastructure, AMI, Packer or deployment change.
+- Branch: `main`.
+- Base commit: `a3156a4`.
+- Resulting commit: `uncommitted`.
+- PR: N/A — not created.
+- AWS environment: none.
+- Work completed:
+  - Added an allowlisted `training-event-v1` JSON stdout logger with job/attempt/event identity,
+    stage events, finite loss/rate values and CUDA allocated/reserved byte fields.
+  - Added bounded best-effort create-only JSONL segments under the exact queue-bound
+    `trainingLogPrefix/<attemptId>/`, with event IDs for consumer deduplication.
+  - Instrumented ownership, dataset validation, trainer start/progress/completion, evaluation,
+    artifact publication, interruption/checkpoint, callback acknowledgement and queue resolution.
+  - Kept logger emit/flush failure outside job correctness and prohibited prompt, completion,
+    source, dataset-record, callback/control body, credential and exception-message fields.
+  - Added the QLoRA callback projection for safe finite trainer metrics and PyTorch CUDA
+    allocated/reserved bytes without logging record content.
+- Observable effect:
+  - A future Training container can stream stage/progress JSON to CloudWatch and archive the same
+    event bytes in S3 without allowing a logging outage to alter artifact/callback/SQS ordering.
+  - No AWS object was written and no physical GPU metric was sampled in this local environment.
+- Verification:
+  - `conda run -n appDev ruff format --check gpu_training/worker` → 39 files already formatted.
+  - `conda run -n appDev ruff check gpu_training/worker` → passed.
+  - Strict Mypy over 20 Training worker source files → passed.
+  - Training worker pytest suite → 117 passed.
+  - Tests cover immutable segment naming, archive retry, privacy-field rejection, nonfinite metric
+    rejection, event ordering and logger-failure isolation from successful job resolution.
+- Files/artifacts:
+  - `gpu_training/worker/src/training_worker/events.py`
+  - `gpu_training/worker/src/training_worker/engine.py`
+  - `gpu_training/worker/src/training_worker/ports.py`
+  - `gpu_training/worker/src/training_worker/qlora.py`
+  - `gpu_training/worker/tests/`
+  - `gpu_training/worker/README.md`
+  - `routeMap/GPU_TRAINING_EC2_DESIGN.md`
+  - `routeMap/GPU_TRAINING_EC2_DEV_DOC.md`
+- Known limitations:
+  - MacBook Air M3 cannot verify CUDA memory values, real Qwen training, CloudWatch ingestion, KMS
+    permissions, S3 retention or AWS failure behavior.
+  - S3 archive delivery is at least once under ambiguous writes; consumers deduplicate `eventId`.
+  - The in-process archive buffer is intentionally bounded and is not durable across a process
+    crash.
+- Next step: on the separately arranged target GPU environment, verify real CUDA progress,
+  create-only/KMS S3 log writes, CloudWatch collection and retention before deployment acceptance.
+
 ## Failures and Corrections
 
 No runtime failures recorded yet.
@@ -590,6 +910,54 @@ No runtime failures recorded yet.
 - Evidence:
   - The repeated gate passed Ruff format/check, strict Mypy, all four T0 validators, 65 combined
     T0 tests, the W0 validator/8-test regression and the final JSON/secret/whitespace checks.
+
+### 2026-07-27T18:33:14-04:00 — Correct T1-01 formatting and import order
+
+- Failure:
+  - The first Ruff format check reported three new Python files requiring formatting.
+  - The next Ruff lint pass reported two import blocks requiring canonical spacing/order.
+  - The later dependency-lock metadata test required the same mechanical formatting/import fix.
+- Correction:
+  - Applied the locked Ruff 0.15.18 formatter and import fixer without changing runtime behavior.
+- Evidence:
+  - The repeated T1-01 gate passed formatting, lint, strict Mypy, all 27 unit tests, wheel build,
+    CLI preflight and T0/W0 regressions.
+
+### 2026-07-27T18:50:28-04:00 — Correct T1-02 static and rejection-order test issues
+
+- Failure:
+  - The first T1-02 format/lint pass reported two files requiring formatting, four import-order
+    fixes and one false-positive secret rule on an enum value.
+  - After moving the source-size exception to the storage-neutral port, strict Mypy identified
+    that the filesystem module did not explicitly re-export its compatibility subclass.
+  - The first test after adding duplicate-source rejection still expected the later duplicate
+    chunk-ID error.
+- Correction:
+  - Applied the locked formatter/import fixer, annotated the non-secret enum false positive,
+    retained a filesystem-specific subclass of the port exception and updated the test to assert
+    the earlier fail-closed duplicate-source result.
+- Evidence:
+  - The repeated complete gate passed formatting, lint, strict Mypy, all 62 Dataset Builder tests,
+    wheel/preflight, all T0 validators/65 tests and W0 validator/8 tests.
+
+### 2026-07-27T19:30:44-04:00 — Correct T1/T2 regression assumptions and ordering
+
+- Failure:
+  - The first combined worker test found an incorrect expectation that the one-source T0 job
+    fixture contained two source keys.
+  - Callback validation exposed that failed messages also need the T0 single-printable-line rule.
+  - Crash-point review found queue deletion occurred before persisting callback acknowledgement.
+  - The first externally-terminal test exposed a stale local state after transitioning before the
+    authoritative control read.
+- Correction:
+  - Corrected the fixture assertion, rejected control characters in error messages, persisted
+    resolved state before delete and moved the first authoritative control guard ahead of the
+    RUNNING transition.
+  - Added persistent exact control bytes, trainer safe points and regression tests for delete
+    crashes, checkpoint control regression and Backend-already-terminal messages.
+- Evidence:
+  - The repeated gate passed 80 Dataset Builder tests, 72 worker/evaluation tests, Ruff,
+    strict-Mypy, the tiny-fixture byte check and all standalone T0/W0 validators.
 
 When correcting an earlier entry, append:
 

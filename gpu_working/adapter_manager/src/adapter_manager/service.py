@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any, cast
 
@@ -20,6 +21,7 @@ from adapter_manager.cache import CacheEntry, CacheManager
 from adapter_manager.config import Settings
 from adapter_manager.contracts import CHAT_TEMPLATE_SHA256, MODEL_REVISION, ContractValidator
 from adapter_manager.errors import AdapterManagerError, ErrorCode
+from adapter_manager.events import EventField, EventLogger
 from adapter_manager.limiter import BoundedConcurrency
 from adapter_manager.metrics import Metrics
 from adapter_manager.registry import (
@@ -32,6 +34,7 @@ from adapter_manager.source import (
     ArtifactSource,
     SourceError,
 )
+from adapter_manager.telemetry import GpuMemorySnapshot, GpuTelemetry
 from adapter_manager.vllm import (
     RuntimeReply,
     RuntimeStream,
@@ -72,11 +75,21 @@ class ManagedChatStream:
         upstream: RuntimeStream,
         adapter_lease: AdapterLease,
         admission: RequestAdmission,
+        *,
+        started_at: float,
+        clock: Callable[[], float],
+        on_complete: Callable[[int | None, float, float | None], Awaitable[None]],
     ) -> None:
         self._upstream = upstream
         self._adapter_lease = adapter_lease
         self._admission = admission
+        self._started_at = started_at
+        self._clock = clock
+        self._on_complete = on_complete
         self._closed = False
+        self._first_chunk_at: float | None = None
+        self._usage = _StreamUsage()
+        self._observation_failed = False
 
     @property
     def content_type(self) -> str:
@@ -85,6 +98,9 @@ class ManagedChatStream:
     async def __aiter__(self) -> AsyncIterator[bytes]:
         try:
             async for chunk in self._upstream:
+                if self._first_chunk_at is None:
+                    self._first_chunk_at = self._clock()
+                self._usage.feed(chunk)
                 yield chunk
         finally:
             await self.close()
@@ -99,7 +115,62 @@ class ManagedChatStream:
             try:
                 await self._adapter_lease.release()
             finally:
-                await self._admission.release()
+                try:
+                    await self._admission.release()
+                finally:
+                    duration = max(0.0, self._clock() - self._started_at)
+                    ttft = (
+                        None
+                        if self._first_chunk_at is None
+                        else max(0.0, self._first_chunk_at - self._started_at)
+                    )
+                    try:
+                        await self._on_complete(
+                            self._usage.completion_tokens,
+                            duration,
+                            ttft,
+                        )
+                    except Exception:
+                        self._observation_failed = True
+
+
+class _StreamUsage:
+    """Extract only the bounded usage object from SSE without retaining response text."""
+
+    _MAX_BUFFER_BYTES = 262_144
+
+    def __init__(self) -> None:
+        self._buffer = b""
+        self.completion_tokens: int | None = None
+
+    def feed(self, chunk: bytes) -> None:
+        self._buffer += chunk
+        if len(self._buffer) > self._MAX_BUFFER_BYTES:
+            self._buffer = b""
+            return
+        while b"\n" in self._buffer:
+            line, self._buffer = self._buffer.split(b"\n", 1)
+            if not line.startswith(b"data: "):
+                continue
+            data = line.removeprefix(b"data: ").strip()
+            if not data or data == b"[DONE]":
+                continue
+            try:
+                value = json.loads(data)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            if not isinstance(value, dict):
+                continue
+            usage = value.get("usage")
+            if not isinstance(usage, dict):
+                continue
+            completion_tokens = usage.get("completion_tokens")
+            if (
+                isinstance(completion_tokens, int)
+                and not isinstance(completion_tokens, bool)
+                and completion_tokens >= 0
+            ):
+                self.completion_tokens = completion_tokens
 
 
 class AdapterManager:
@@ -113,6 +184,9 @@ class AdapterManager:
         vllm: VllmClient,
         auth: AuthPolicy,
         metrics: Metrics,
+        events: EventLogger,
+        gpu_telemetry: GpuTelemetry,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self.settings = settings
         self.source = source
@@ -121,6 +195,9 @@ class AdapterManager:
         self.vllm = vllm
         self.auth = auth
         self.metrics = metrics
+        self.events = events
+        self.gpu_telemetry = gpu_telemetry
+        self._monotonic = monotonic
         self.registry = AdapterRegistry()
         self.single_flight: SingleFlight[LoadLoraResponse] = SingleFlight()
         self.request_limiter = BoundedConcurrency(
@@ -135,11 +212,20 @@ class AdapterManager:
 
     async def initialize(self) -> None:
         await self._try_initialize_dependencies()
+        await self._observe(
+            event="runtime.initialized",
+            level="info" if self._model_manifest is not None else "error",
+            fields={
+                "status": "ready" if self._model_manifest is not None else "failed",
+                "reasonCode": self._initialization_error,
+            },
+        )
 
     async def close(self) -> None:
         await self.vllm.close()
 
     async def load_adapter(self, request: LoadLoraRequest) -> LoadLoraResponse:
+        started_at = self._monotonic()
         admission = await RequestAdmission.acquire(self)
         try:
             self._require_initialized()
@@ -154,43 +240,84 @@ class AdapterManager:
                 request.lora_path,
                 request.modelId,
             )
-            return await self.single_flight.do(key, lambda: self._load_once(request))
+            response = await self.single_flight.do(key, lambda: self._load_once(request))
+            await self._observe(
+                event="adapter.load_completed",
+                level="info",
+                fields={
+                    "runtimeLoraName": request.lora_name,
+                    "artifactVersion": request.artifactVersion,
+                    "artifactSha256": request.artifactSha256,
+                    "cacheStatus": response.cacheStatus,
+                    "status": response.status,
+                    "durationMs": self._duration_ms(started_at),
+                },
+            )
+            return response
         finally:
             await admission.release()
 
     async def unload_adapter(self, request: UnloadLoraRequest) -> UnloadLoraResponse:
+        started_at = self._monotonic()
         admission = await RequestAdmission.acquire(self)
         try:
             identity = await self.registry.begin_unload(request.lora_name)
             if identity is None:
-                return UnloadLoraResponse(
+                response = UnloadLoraResponse(
                     status="notLoaded",
                     runtimeLoraName=request.lora_name,
                 )
-            try:
-                removed = await self.vllm.unload_adapter(identity.runtime_name)
-            except VllmUnavailable as error:
-                await self.registry.finish_unload(identity.runtime_name, remove=False)
-                raise AdapterManagerError(
-                    ErrorCode.VLLM_UNAVAILABLE,
-                    "vLLM is unavailable while unloading the adapter",
-                ) from error
-            await self.registry.finish_unload(identity.runtime_name, remove=True)
-            return UnloadLoraResponse(
-                status="unloaded" if removed else "notLoaded",
-                runtimeLoraName=request.lora_name,
+            else:
+                try:
+                    removed = await self.vllm.unload_adapter(identity.runtime_name)
+                except VllmUnavailable as error:
+                    await self.registry.finish_unload(identity.runtime_name, remove=False)
+                    raise AdapterManagerError(
+                        ErrorCode.VLLM_UNAVAILABLE,
+                        "vLLM is unavailable while unloading the adapter",
+                    ) from error
+                await self.registry.finish_unload(identity.runtime_name, remove=True)
+                response = UnloadLoraResponse(
+                    status="unloaded" if removed else "notLoaded",
+                    runtimeLoraName=request.lora_name,
+                )
+            await self._observe(
+                event="adapter.unload_completed",
+                level="info",
+                fields={
+                    "runtimeLoraName": request.lora_name,
+                    "status": response.status,
+                    "durationMs": self._duration_ms(started_at),
+                },
             )
+            return response
         finally:
             await admission.release()
 
     async def chat(self, request: ChatCompletionRequest) -> RuntimeReply:
+        started_at = self._monotonic()
         admission = await RequestAdmission.acquire(self)
         lease: AdapterLease | None = None
         try:
             self._validate_chat_limits(request)
             lease = await self._acquire_runtime_adapter(request.model)
             reply = await self.vllm.chat(request.upstream_payload())
-            self._validate_chat_response(request.model, reply)
+            completion_tokens = self._validate_chat_response(request.model, reply)
+            duration = max(0.0, self._monotonic() - started_at)
+            self.metrics.record_generation(
+                completion_tokens=completion_tokens,
+                duration_seconds=duration,
+            )
+            await self._observe(
+                event="inference.completed",
+                level="info",
+                fields=self._generation_fields(
+                    runtime_name=request.model,
+                    stream=False,
+                    completion_tokens=completion_tokens,
+                    duration_seconds=duration,
+                ),
+            )
             return reply
         except VllmRequestRejected as error:
             if error.unknown_model:
@@ -198,6 +325,7 @@ class AdapterManager:
                     await lease.release()
                     lease = None
                 await self.registry.invalidate(request.model)
+                await self._sync_loaded_lora_metric()
                 raise AdapterManagerError(
                     ErrorCode.ADAPTER_NOT_LOADED,
                     "vLLM no longer has the requested adapter loaded",
@@ -217,12 +345,18 @@ class AdapterManager:
             await admission.release()
 
     async def stream_chat(self, request: ChatCompletionRequest) -> ManagedChatStream:
+        started_at = self._monotonic()
         admission: RequestAdmission | None = await RequestAdmission.acquire(self)
         lease: AdapterLease | None = None
         try:
             self._validate_chat_limits(request)
             lease = await self._acquire_runtime_adapter(request.model)
-            upstream = await self.vllm.stream_chat(request.upstream_payload())
+            payload = request.upstream_payload()
+            stream_options = payload.get("stream_options")
+            if not isinstance(stream_options, dict):
+                stream_options = {}
+            payload["stream_options"] = {**stream_options, "include_usage": True}
+            upstream = await self.vllm.stream_chat(payload)
             if not upstream.content_type.lower().startswith("text/event-stream"):
                 await upstream.close()
                 raise AdapterManagerError(
@@ -230,7 +364,38 @@ class AdapterManager:
                     "vLLM streaming response has an unexpected content type",
                 )
             assert admission is not None
-            stream = ManagedChatStream(upstream, lease, admission)
+
+            async def completed(
+                completion_tokens: int | None,
+                duration_seconds: float,
+                ttft_seconds: float | None,
+            ) -> None:
+                self.metrics.record_generation(
+                    completion_tokens=completion_tokens,
+                    duration_seconds=duration_seconds,
+                )
+                fields = self._generation_fields(
+                    runtime_name=request.model,
+                    stream=True,
+                    completion_tokens=completion_tokens,
+                    duration_seconds=duration_seconds,
+                )
+                if ttft_seconds is not None:
+                    fields["ttftMs"] = round(ttft_seconds * 1_000, 3)
+                await self._observe(
+                    event="inference.stream_completed",
+                    level="info",
+                    fields=fields,
+                )
+
+            stream = ManagedChatStream(
+                upstream,
+                lease,
+                admission,
+                started_at=started_at,
+                clock=self._monotonic,
+                on_complete=completed,
+            )
             lease = None
             admission = None
             return stream
@@ -240,6 +405,7 @@ class AdapterManager:
                     await lease.release()
                     lease = None
                 await self.registry.invalidate(request.model)
+                await self._sync_loaded_lora_metric()
                 raise AdapterManagerError(
                     ErrorCode.ADAPTER_NOT_LOADED,
                     "vLLM no longer has the requested adapter loaded",
@@ -347,6 +513,7 @@ class AdapterManager:
                 models = await self._list_models_or_error()
                 if request.lora_name not in models:
                     await self.registry.invalidate(request.lora_name)
+                    await self._sync_loaded_lora_metric()
                     existing = None
             if existing is not None:
                 self.cache.touch(existing.identity.local_path)
@@ -406,6 +573,7 @@ class AdapterManager:
             if runtime_name not in models:
                 await lease.release()
                 await self.registry.invalidate(runtime_name)
+                await self._sync_loaded_lora_metric()
                 raise AdapterManagerError(
                     ErrorCode.ADAPTER_NOT_LOADED,
                     "requested adapter is no longer loaded in vLLM",
@@ -472,7 +640,7 @@ class AdapterManager:
             )
 
     @staticmethod
-    def _validate_chat_response(runtime_name: str, reply: RuntimeReply) -> None:
+    def _validate_chat_response(runtime_name: str, reply: RuntimeReply) -> int | None:
         if not reply.content_type.lower().startswith("application/json"):
             raise AdapterManagerError(
                 ErrorCode.VLLM_UNAVAILABLE,
@@ -495,6 +663,17 @@ class AdapterManager:
                 ErrorCode.VLLM_UNAVAILABLE,
                 "vLLM response does not identify the requested adapter",
             )
+        usage = body.get("usage")
+        if not isinstance(usage, dict):
+            return None
+        completion_tokens = usage.get("completion_tokens")
+        if (
+            isinstance(completion_tokens, int)
+            and not isinstance(completion_tokens, bool)
+            and completion_tokens >= 0
+        ):
+            return completion_tokens
+        return None
 
     @staticmethod
     def _load_response(materialized: MaterializedArtifact) -> LoadLoraResponse:
@@ -511,3 +690,69 @@ class AdapterManager:
 
     def sync_concurrency_metrics(self) -> None:
         self._sync_concurrency_metrics()
+
+    async def _observe(
+        self,
+        *,
+        event: str,
+        level: str,
+        fields: dict[str, EventField],
+    ) -> None:
+        loaded_count = await self._sync_loaded_lora_metric()
+        fields["loadedLoraCount"] = loaded_count
+        gpu: GpuMemorySnapshot | None
+        try:
+            gpu = await self.gpu_telemetry.sample()
+        except Exception:
+            gpu = None
+        if gpu is None:
+            self.metrics.record_gpu_unavailable()
+            fields["gpuAvailable"] = False
+        else:
+            self.metrics.record_gpu(
+                gpu_count=gpu.gpu_count,
+                used_bytes=gpu.used_bytes,
+                total_bytes=gpu.total_bytes,
+            )
+            fields.update(
+                {
+                    "gpuAvailable": True,
+                    "gpuCount": gpu.gpu_count,
+                    "gpuMemoryUsedBytes": gpu.used_bytes,
+                    "gpuMemoryTotalBytes": gpu.total_bytes,
+                    "gpuMemoryUtilizationRatio": gpu.utilization_ratio,
+                }
+            )
+        try:
+            self.events.emit(event=event, level=level, fields=fields)
+        except Exception:
+            return
+
+    def _duration_ms(self, started_at: float) -> float:
+        return round(max(0.0, self._monotonic() - started_at) * 1_000, 3)
+
+    async def _sync_loaded_lora_metric(self) -> int:
+        snapshots = await self.registry.snapshots()
+        loaded_count = sum(snapshot.state == "loaded" for snapshot in snapshots)
+        self.metrics.loaded_loras = loaded_count
+        return loaded_count
+
+    @staticmethod
+    def _generation_fields(
+        *,
+        runtime_name: str,
+        stream: bool,
+        completion_tokens: int | None,
+        duration_seconds: float,
+    ) -> dict[str, EventField]:
+        fields: dict[str, EventField] = {
+            "runtimeLoraName": runtime_name,
+            "stream": stream,
+            "status": "completed",
+            "durationMs": round(duration_seconds * 1_000, 3),
+        }
+        if completion_tokens is not None:
+            fields["completionTokens"] = completion_tokens
+            if duration_seconds > 0:
+                fields["outputTokensPerSecond"] = completion_tokens / duration_seconds
+        return fields

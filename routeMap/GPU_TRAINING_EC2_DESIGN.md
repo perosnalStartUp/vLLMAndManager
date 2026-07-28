@@ -141,8 +141,61 @@ Dataset Builder:
 9. Split train/eval by source to reduce leakage.
 10. Publish `processed.jsonl`, manifest and quality report.
 
+The implementation boundary is `gpu_training/dataset_builder/`. Transformation logic depends on
+typed source/output ports instead of local paths or an AWS SDK. Local development uses
+root-confined filesystem adapters; later S3 adapters implement the same ports without changing
+normalization, pairing or validation logic.
+
+Local configuration separates four absolute, non-overlapping roots:
+
+- read-only source material;
+- disposable workspace/scratch;
+- durable dataset output;
+- the frozen T0 contract package.
+
+Relative object names cannot escape those roots, and local durable outputs are create-only. The
+T1-01 CLI performs configuration/contract preflight only; it does not transform source content or
+create output directories.
+
+T1-02 accepts only canonical `.md` source keys already bound to one canonical user, dataset and
+source UUID. It hashes exact source bytes before any transformation, then applies the versioned
+normalization procedure below:
+
+1. require strict UTF-8 and remove at most one leading UTF-8 BOM;
+2. convert CRLF and CR line endings to LF and normalize Unicode to NFC;
+3. reject Unicode category-Cc characters except LF and horizontal tab;
+4. strip trailing spaces/tabs from each line;
+5. remove leading/trailing blank lines and collapse each internal blank-line run to one blank line.
+
+The non-empty normalized text is passed to a boundary adapter whose identity must equal the frozen
+Qwen tokenizer repository and commit. The adapter requests offsets with special tokens disabled.
+Chunk boundaries are selected only at returned token ends, with no overlap or truncation; any
+unassigned leading, inter-token or trailing text stays attached to an adjacent chunk so
+concatenating chunks reproduces the exact normalized text. The local tests use a deterministic
+token-boundary fake and separately test the offset adapter. They do not claim that the actual
+pinned Qwen tokenizer asset was loaded.
+
+Each deployment must explicitly configure a positive maximum source byte size and positive maximum
+chunk token count. Chunk tokens cannot exceed the frozen 2,048-token profile limit; normalized text,
+chunk count, source count, record count and canonical line size also fail closed at the T0 maxima.
+Source-level construction is all-or-nothing. `raw.jsonl` rendering additionally rejects any source
+rejection, duplicate source identity, mixed user/dataset scope or dataset-level limit breach before
+returning bytes. Rejection reports contain stable codes and messages but no source text.
+
 The pair-building method requires explicit product/privacy approval. Closed-source models may be
 used only in an approved offline synthesis step, never in live inference.
+
+Until that approval exists, the implemented pair-builder boundary permits only a deterministic
+synthetic fake. The fake receives hashes/identities rather than source text and publishes only an
+explicitly opted-in `fixture-*` dataset version. Local-model and external-provider private-data
+modes fail before the builder is invoked. This is a development-fixture mechanism, not a quality
+or privacy approval for real datasets.
+
+Complete local bundle publication is create-only and all-or-nothing. It stages private files,
+fsyncs them and atomically renames one directory containing canonical `raw.jsonl`,
+`processed.jsonl`, `dataset_manifest.json` and `quality_report.json`. Splits are deterministic and
+source-disjoint; duplicate pair content and frozen profile limits fail before publication. A
+synthetic bundle remains disabled in the worker unless a local test explicitly opts in.
 
 ## 7. Training Profile
 
@@ -242,6 +295,19 @@ Each callback carries a persisted UUID `callbackId` and `attemptId`. The
 `Idempotency-Key` header equals `callbackId`; every retry reuses the same ID and exact body bytes.
 Backend returns an `accepted` or `duplicate` acknowledgement. Reusing an ID with different bytes,
 skipping `running` before success or changing a terminal outcome is a non-retryable conflict.
+
+The local worker persists the exact latest valid authoritative-control bytes with its optimistic
+job state so checkpoint redelivery cannot accept a backward or byte-changing revision. Trainer
+implementations receive a mandatory safe-point callback and must invoke it at bounded train-step
+boundaries; the safe point combines visibility renewal and authoritative control polling.
+
+If Backend already returns an immutable `terminal` control result before this worker starts useful
+work, the worker records an internal externally-resolved state and deletes the stale queue message
+without minting another terminal callback. This is not a new public job state.
+
+Terminal callback delivery persists the exact callback ID/body, obtains an accepted/duplicate
+acknowledgement, persists resolved state and only then deletes the receipt. A crash during delete
+therefore replays the exact callback without retraining.
 
 ## 9. SQS Correctness
 
@@ -429,6 +495,13 @@ Before `READY`:
 Quality thresholds evolve with product evaluation, but corrupt/incompatible artifacts never become
 successful.
 
+The worker has a required fail-closed evaluation port between trainer output and publication.
+There is no default production loss threshold: deployment must supply a positive finite threshold
+approved before results are viewed. The gate requires finite trainer and saved-PEFT-reload losses,
+bounded non-empty fixed-prompt responses and a Working load/chat/unload result matching the frozen
+model repository/revision. Unit fakes exercise this ordering but do not satisfy the real PEFT or
+Working vLLM gates.
+
 ## 14. AWS Infrastructure
 
 - Private subnet, no public IP, no SSH.
@@ -488,6 +561,20 @@ Metrics:
 - terminal outcome counts.
 
 Logs include IDs, stages and errors, not raw training contents or secrets.
+
+The worker emits canonical one-line `training-event-v1` JSON to stdout immediately. Event names
+and fields are allowlisted; accepted values are limited to job/attempt/event IDs, immutable
+artifact/checkpoint identities, finite training/evaluation metrics, counts, booleans and stable
+reason codes. Raw prompts, completions, source/dataset records, callback/control bodies,
+credentials and exception messages are outside the schema.
+
+After ownership, the same exact event bytes are buffered in bounded memory and flushed as
+create-only JSONL segments under
+`s3://<configured-bucket>/training-logs/<jobId>/<attemptId>/segment-<uuid>.jsonl`. Each record has
+an `eventId`; an ambiguous S3 retry may produce a second segment and consumers deduplicate by that
+ID. Archive writes and stdout failures are non-authoritative: they must not change training,
+publication, callback, checkpoint or SQS deletion correctness. Stage boundaries attempt an early
+flush, and a failed archive remains pending only within its bounded in-process buffer.
 
 ## 18. Verification
 
@@ -614,3 +701,66 @@ Milestone status and dates are recorded only in the dev doc.
   `unverified-candidate`; T3 must pass real-GPU, PEFT reload, Working vLLM load and quality gates.
   Any change creates a new profile version. Pair generation remains absent and rejected until
   explicit product/privacy approval.
+
+### 2026-07-27 — Isolate Dataset Builder transformations behind typed I/O ports
+
+- Decision: place the Dataset Builder in `gpu_training/dataset_builder/`, keep its transformation
+  core independent of storage implementations and require separate non-overlapping source,
+  workspace, durable-output and T0-contract roots.
+- Reason: T1 must be deterministic and locally testable without AWS while preserving a clean path
+  to later S3 adapters. Separating read-only input, scratch and durable output also prevents a
+  local test or retry from overwriting source material.
+- Consequence: T1-01 provides standard-library local adapters and a read-only preflight CLI.
+  T1-02 consumes sources through the read port; T1-03 remains fake-only until the separate
+  pair-generation/privacy approval exists.
+
+### 2026-07-27 — Freeze deterministic T1-02 normalization and chunk boundaries
+
+- Decision: normalize only canonical UTF-8 Markdown with the explicit BOM/line-ending/NFC/control/
+  trailing-whitespace/blank-line rules above, then chunk at offset boundaries from the exact
+  frozen Qwen tokenizer identity with no overlap or truncation.
+- Reason: retries need byte-reproducible T0-02 content and lineage identities, while a character
+  count is not a valid substitute for model token count.
+- Consequence: source and raw rendering fail atomically on malformed input, limit breaches,
+  invalid tokenizer boundaries, duplicate identities or mixed scope. Local deterministic fake and
+  offset-adapter tests verify the boundary; loading the real pinned tokenizer asset remains
+  unverified integration work and no Qwen-token output is claimed.
+
+### 2026-07-27 — Keep T1 pairing fake-only until privacy approval
+
+- Decision: expose a typed pair-builder privacy boundary but enable only a hash-derived synthetic
+  implementation and explicit `fixture-*` publication.
+- Reason: no product/privacy approval exists for sending private source content to a provider or
+  for a specific local pair-generation model.
+- Consequence: local T1/T2 development can use a byte-reproducible source-disjoint fixture, while
+  no real pair quality or provider approval is implied.
+
+### 2026-07-27 — Persist replay/control evidence before destructive acknowledgement
+
+- Decision: persist exact authoritative-control and terminal-callback bytes in optimistic worker
+  state, poll control through trainer safe points, persist callback acknowledgement before SQS
+  delete and treat an already-terminal Backend result as a stale-message resolution.
+- Reason: process crashes and checkpoint redelivery must not regress control, mint a conflicting
+  terminal event, retrain a resolved job or lose the only replay evidence after SQS deletion.
+- Consequence: local T2 crash-point tests can prove ordering through ports; production still needs
+  a durable conditional state implementation and real SQS/S3/Backend verification.
+
+### 2026-07-27 — Require explicit saved-adapter and Working evidence before READY
+
+- Decision: insert a mandatory evaluation gate after training and before immutable publication;
+  require caller-supplied thresholds, saved PEFT reload and production-matching Working
+  load/chat/unload evidence.
+- Reason: a finite in-memory training metric does not prove that serialized adapter bytes reload
+  or work in the serving runtime.
+- Consequence: evaluation failure produces no READY. Local fake evidence verifies the state
+  machine only; T3 remains incomplete until the real pinned Qwen/GPU/PEFT/Working gates pass.
+
+### 2026-07-27 — Archive privacy-bounded Training events without making logs authoritative
+
+- Decision: emit allowlisted stage/progress events to stdout and best-effort create-only S3 JSONL
+  segments under the queue-bound Training log prefix.
+- Reason: development GPU runs need durable progress, loss and CUDA-memory evidence, while an
+  observability outage must not create a second training outcome or leak source content.
+- Consequence: event IDs support deduplication, buffers and segments are bounded, and log failure
+  never gates artifact publication, callbacks or queue resolution. Real CloudWatch/S3 collection
+  and retention remain deployment verification work.

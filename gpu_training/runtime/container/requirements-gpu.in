@@ -1,0 +1,11 @@
+# Candidate T3 dependency inputs. The generated lock is installation-reproducible,
+# but this matrix remains [ASSUMPTION] until the real GPU/PEFT/Working gates pass.
+accelerate==1.14.0
+bitsandbytes==0.49.2
+boto3==1.43.51
+datasets==5.0.0
+peft==0.19.1
+safetensors==0.8.0
+torch==2.13.0
+transformers==5.14.1
+trl==1.9.1

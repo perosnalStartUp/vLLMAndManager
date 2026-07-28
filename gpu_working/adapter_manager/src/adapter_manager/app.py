@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+import sys
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -25,10 +26,12 @@ from adapter_manager.cache import CacheManager
 from adapter_manager.config import Settings
 from adapter_manager.contracts import ContractValidator
 from adapter_manager.errors import AdapterManagerError, ErrorCode
+from adapter_manager.events import EventLogger, StructuredEventLogger
 from adapter_manager.metrics import Metrics
 from adapter_manager.secrets import AwsSecretResolver, SecretResolver
 from adapter_manager.service import AdapterManager
 from adapter_manager.source import ArtifactSource, S3ArtifactSource
+from adapter_manager.telemetry import GpuTelemetry, NvidiaSmiGpuTelemetry
 from adapter_manager.vllm import HttpVllmClient, VllmClient
 
 LOGGER = logging.getLogger("adapter_manager")
@@ -42,6 +45,8 @@ def create_app(
     vllm: VllmClient | None = None,
     secret_resolver: SecretResolver | None = None,
     contract_root: Path | None = None,
+    events: EventLogger | None = None,
+    gpu_telemetry: GpuTelemetry | None = None,
 ) -> FastAPI:
     source = source or S3ArtifactSource(
         region=settings.aws_region,
@@ -52,6 +57,8 @@ def create_app(
         timeout_seconds=settings.vllm_timeout_seconds,
     )
     secret_resolver = secret_resolver or AwsSecretResolver(region=settings.aws_region)
+    events = events or StructuredEventLogger(sys.stdout)
+    gpu_telemetry = gpu_telemetry or NvidiaSmiGpuTelemetry()
     validator = ContractValidator(contract_root or settings.w0_contract_root)
     metrics = Metrics()
     manager = AdapterManager(
@@ -62,6 +69,8 @@ def create_app(
         vllm=vllm,
         auth=AuthPolicy(settings, secret_resolver),
         metrics=metrics,
+        events=events,
+        gpu_telemetry=gpu_telemetry,
     )
 
     @asynccontextmanager

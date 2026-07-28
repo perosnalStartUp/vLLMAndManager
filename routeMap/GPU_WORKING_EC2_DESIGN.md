@@ -486,6 +486,21 @@ Metrics:
 Logs include IDs, artifact version, timings and status, but never full prompts, responses, secrets or
 raw user files.
 
+Adapter Manager emits one-line `working-event-v1` JSON to stdout after initialization, LoRA
+load/unload and inference completion. Its fixed allowlist includes the current loaded-LoRA count,
+artifact identity, cache result, completion-token count, monotonic duration, TTFT and output
+tokens/second. Token rate is emitted only when vLLM supplies `usage.completion_tokens`; response
+bytes or text length are never used as a token estimate. Streaming requests set
+`stream_options.include_usage=true`, but absence of the final usage chunk is represented by
+omitting token/rate fields.
+
+On the one-GPU candidate host, Adapter Manager samples aggregate physical used/total GPU memory
+through a fixed-path, no-shell `nvidia-smi` invocation with a bounded timeout. Probe absence or
+failure produces `gpuAvailable=false` and never fails a load or generation. The same loaded-LoRA,
+generation and GPU values are exposed as fixed-schema Prometheus metrics. CloudWatch Agent may
+collect stdout and `/metrics`; the Working role remains read-only for adapter S3 and does not
+receive an S3 log-write permission.
+
 ## 14. Verification
 
 ### 14.1 Version 0 Acceptance
@@ -634,3 +649,13 @@ Milestone status and dates are recorded only in the dev doc.
 - Consequence: Working requires config, safetensors, metrics, manifest and `READY`; it does not
   accept a file URI or delete S3. Backend deletion removes the exact remote version prefix, while
   local cache lifetime remains a non-authoritative performance concern.
+
+### 2026-07-27 — Observe physical GPU memory, mounted LoRAs and measured output rate
+
+- Decision: add privacy-bounded stdout events and Prometheus gauges/counters around initialization,
+  load/unload and inference, with a best-effort fixed-path `nvidia-smi` sampler.
+- Reason: the target-GPU development smoke needs visible memory pressure, adapter residency and
+  generation throughput without logging prompts or responses or expanding Working S3 authority.
+- Consequence: completion-token rate is reported only from vLLM usage, GPU sampling failure is
+  explicit and non-authoritative, and W2 must verify the actual `nvidia-smi` mount plus vLLM
+  streaming usage behavior on AWS.

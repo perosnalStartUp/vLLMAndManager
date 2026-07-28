@@ -1,0 +1,2 @@
+# T1-01/T1-02 runtime core uses only the Python standard library.
+# Keep this file as the explicit runtime lock boundary until a reviewed dependency is required.

@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 from conftest import (
     FakeArtifactSource,
+    FakeEventLogger,
+    FakeGpuTelemetry,
     FakeVllm,
     PublishedFixture,
     build_published_fixture,
@@ -36,6 +38,8 @@ def build_manager(
         vllm=vllm,
         auth=AuthPolicy(settings, StaticSecretResolver("unused")),
         metrics=Metrics(),
+        events=FakeEventLogger(),
+        gpu_telemetry=FakeGpuTelemetry(),
     )
 
 
@@ -123,6 +127,7 @@ async def test_restart_between_load_and_chat_is_explicit_no_fallback(
     assert captured.value.code is ErrorCode.ADAPTER_NOT_LOADED
     assert vllm.chat_calls == []
     assert "qwen-7b" in vllm.models
+    assert manager.metrics.loaded_loras == 0
 
 
 @pytest.mark.asyncio
@@ -216,6 +221,16 @@ async def test_stream_holds_and_releases_in_flight_lease(
     assert b"".join(chunks).endswith(b"data: [DONE]\n\n")
     assert after[0].in_flight == 0
     assert manager.request_limiter.active == 0
+    events = manager.events
+    assert isinstance(events, FakeEventLogger)
+    stream_events = [
+        event for event in events.events if event["event"] == "inference.stream_completed"
+    ]
+    assert len(stream_events) == 1
+    fields = stream_events[0]["fields"]
+    assert isinstance(fields, dict)
+    assert fields["completionTokens"] == 2
+    assert fields["outputTokensPerSecond"] > 0
 
 
 @pytest.mark.asyncio

@@ -1,0 +1,5 @@
+**
+!contracts/t0/**
+!contracts/w0/**
+!gpu_training/runtime/container/requirements-gpu.lock
+!gpu_training/worker/src/training_worker/**

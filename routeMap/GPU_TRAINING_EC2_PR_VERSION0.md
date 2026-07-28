@@ -28,9 +28,9 @@ network, IAM and runtime inputs it requires, but these PRs do not provision them
 | T0-02 dataset/lineage contract | Locally verified; PR N/A — not created |
 | T0-03 callback/cancellation contract | Locally verified; PR N/A — not created |
 | T0-04 training-profile contract | Locally verified; PR N/A — not created |
-| T1 Dataset Builder | Not started |
-| T2 Training worker | Not started |
-| T3 real Qwen 7B training/load smoke | Not started |
+| T1 Dataset Builder | Locally verified with fake-only pairing and a byte-exact tiny fixture; real pairing privacy-blocked |
+| T2 Training worker | T2-01 through T2-07 locally verified through typed ports and fakes |
+| T3 real Qwen 7B training/load smoke | Evaluation/Working evidence gate implemented; real runtime not run |
 | T4 host/AMI/private-runtime validation | Not started |
 | T5 operations | Not started |
 | Actual PRs represented by this file | N/A — not created |
@@ -62,17 +62,17 @@ Suggested PR IDs are planning identifiers only. They are not GitHub PR numbers o
 | 2 | T0-02 | Dataset, manifest and lineage schemas | T0-01 | verified locally; PR N/A — not created |
 | 3 | T0-03 | Callback and cancellation contracts | T0-01 | verified locally; PR N/A — not created |
 | 4 | T0-04 | Versioned training-profile contract | T0-02, T0-03 | verified locally; PR N/A — not created |
-| 5 | T1-01 | Dataset Builder project scaffold | T0 complete | N/A — not created |
-| 6 | T1-02 | Source normalization and chunking | T1-01 | N/A — not created |
-| 7 | T1-03 | Pair-builder interface and approved implementation | T1-02 | N/A — not created |
-| 8 | T1-04 | Dedupe, split, quality report and tiny fixture | T1-03 | N/A — not created |
-| 9 | T2-01 | SQS receive and strict job validation | T1-04 | N/A — not created |
-| 10 | T2-02 | Idempotency and ownership state | T2-01 | N/A — not created |
-| 11 | T2-03 | Visibility heartbeat and lease-loss handling | T2-02 | N/A — not created |
-| 12 | T2-04 | Checkpoint, resume and graceful interruption | T2-03 | N/A — not created |
-| 13 | T2-05 | Cancellation polling and terminal behavior | T2-04 | N/A — not created |
-| 14 | T2-06 | Immutable artifact publication with `READY` last | T2-04 | N/A — not created |
-| 15 | T2-07 | Callback, message deletion and duplicate replay | T2-05, T2-06 | N/A — not created |
+| 5 | T1-01 | Dataset Builder project scaffold | T0 complete | verified locally; PR N/A — not created |
+| 6 | T1-02 | Source normalization and chunking | T1-01 | verified locally; PR N/A — not created |
+| 7 | T1-03 | Pair-builder interface and approved implementation | T1-02 | fake-only boundary verified; real implementation privacy-blocked; PR N/A |
+| 8 | T1-04 | Dedupe, split, quality report and tiny fixture | T1-03 | verified locally with synthetic fixture; PR N/A |
+| 9 | T2-01 | SQS receive and strict job validation | T1-04 | verified locally; PR N/A |
+| 10 | T2-02 | Idempotency and ownership state | T2-01 | verified locally; PR N/A |
+| 11 | T2-03 | Visibility heartbeat and lease-loss handling | T2-02 | verified locally; PR N/A |
+| 12 | T2-04 | Checkpoint, resume and graceful interruption | T2-03 | verified locally; PR N/A |
+| 13 | T2-05 | Cancellation polling and terminal behavior | T2-04 | verified locally; PR N/A |
+| 14 | T2-06 | Immutable artifact publication with `READY` last | T2-04 | verified locally; PR N/A |
+| 15 | T2-07 | Callback, message deletion and duplicate replay | T2-05, T2-06 | verified locally; PR N/A |
 | 16 | T3-01 | Training container and tiny local smoke | T2 complete | N/A — not created |
 | 17 | T3-02 | Real Qwen 7B single-GPU LoRA run | T3-01 | N/A — not created |
 | 18 | T3-03 | Evaluation gate and PEFT reload | T3-02 | N/A — not created |
@@ -134,25 +134,35 @@ Suggested PR IDs are planning identifiers only. They are not GitHub PR numbers o
 
 ### T1-01 — Scaffold the Dataset Builder
 
-- Status: N/A — not created.
+- Status: verified locally; PR N/A — not created.
 - Goal: create the smallest tested package boundary for deterministic dataset preparation.
 - In scope: package layout, dependency locks, typed configuration, CLI entrypoint, test harness
   and local filesystem adapters.
 - Acceptance: lint, type and unit checks run from a clean checkout; no live AWS dependency is
   required.
+- Evidence: the standard-library `gpu_training/dataset_builder/` runtime, exact development locks,
+  typed non-overlapping local roots, storage-neutral ports, root-confined create-only filesystem
+  adapters, deterministic preflight CLI, installable wheel and 27 unit tests.
 
 ### T1-02 — Implement Source Normalization and Chunking
 
-- Status: N/A — not created.
+- Status: verified locally; PR N/A — not created.
 - Goal: transform supported source documents into deterministic normalized chunks.
 - In scope: supported input types, normalization, stable IDs, size limits, rejection reporting and
   chunk provenance.
 - Acceptance: repeated runs produce identical outputs; malformed/oversized inputs are reported
   without partial publication.
+- Evidence: canonical `.md` identity checks, exact-byte source hashing, explicit UTF-8 Markdown
+  normalization, a frozen-identity tokenizer boundary/offset adapter, T0-compatible content and
+  lineage hashes, stable content-free rejections and all-or-nothing canonical `raw.jsonl`
+  rendering are covered by 62 Dataset Builder tests. The actual pinned Qwen tokenizer asset was
+  not loaded; tokenizer integration remains unverified and tests do not treat character counts as
+  Qwen token counts.
 
 ### T1-03 — Implement the Pair-Builder Boundary
 
-- Status: N/A — not created.
+- Status: fake-only boundary verified locally; real method blocked on product/privacy approval; PR
+  N/A — not created.
 - Goal: generate training pairs through an explicit interface whose privacy behavior is approved.
 - In scope: interface, deterministic fake, approved provider/local implementation, retry and
   redaction boundaries.
@@ -161,7 +171,7 @@ Suggested PR IDs are planning identifiers only. They are not GitHub PR numbers o
 
 ### T1-04 — Add Dedupe, Split and Quality Reporting
 
-- Status: N/A — not created.
+- Status: verified locally with a synthetic-only fixture; PR N/A — not created.
 - Goal: publish one reproducible tiny dataset fixture suitable for worker tests.
 - In scope: deduplication, train/eval split, quality counters, manifest checksums and atomic local
   publication.
@@ -170,7 +180,7 @@ Suggested PR IDs are planning identifiers only. They are not GitHub PR numbers o
 
 ### T2-01 — Receive and Validate One SQS Job
 
-- Status: N/A — not created.
+- Status: verified locally through typed queue fakes; AWS SQS not run; PR N/A — not created.
 - Goal: receive one message and stop before expensive work unless all T0 contracts pass.
 - In scope: long polling, strict parsing, supported-version checks, structured rejection and local
   queue fakes.
@@ -178,7 +188,8 @@ Suggested PR IDs are planning identifiers only. They are not GitHub PR numbers o
 
 ### T2-02 — Add Idempotency and Ownership State
 
-- Status: N/A — not created.
+- Status: verified locally with an optimistic in-memory store; durable AWS state not run; PR N/A —
+  not created.
 - Goal: ensure duplicate delivery cannot create conflicting training ownership or artifacts.
 - In scope: job identity, local/durable state boundary, completed-output detection and ownership
   transitions.
@@ -187,7 +198,8 @@ Suggested PR IDs are planning identifiers only. They are not GitHub PR numbers o
 
 ### T2-03 — Add Visibility Heartbeat and Lease-Loss Handling
 
-- Status: N/A — not created.
+- Status: verified locally with deterministic clock/queue failures; AWS SQS not run; PR N/A — not
+  created.
 - Goal: maintain SQS ownership during long work and stop safely when ownership cannot be renewed.
 - In scope: heartbeat schedule, bounded retries, lease-loss state, metrics and deterministic clock
   tests.
@@ -196,7 +208,8 @@ Suggested PR IDs are planning identifiers only. They are not GitHub PR numbers o
 
 ### T2-04 — Add Checkpoint, Resume and Graceful Interruption
 
-- Status: N/A — not created.
+- Status: verified locally with immutable fake object storage; AWS S3/host signals not run; PR N/A
+  — not created.
 - Goal: make interruption recoverable without misreporting success.
 - In scope: checkpoint identity, resume validation, SIGTERM handling, partial-work cleanup and
   incompatible-checkpoint rejection.
@@ -205,7 +218,8 @@ Suggested PR IDs are planning identifiers only. They are not GitHub PR numbers o
 
 ### T2-05 — Implement Cancellation
 
-- Status: N/A — not created.
+- Status: verified locally at pre-train, in-train and pre-READY safe points; Backend HTTP not run;
+  PR N/A — not created.
 - Goal: stop queued or running work according to the frozen cancel contract.
 - In scope: polling cadence, pre-train and in-train checks, terminal callback and checkpoint/output
   cleanup policy.
@@ -214,7 +228,8 @@ Suggested PR IDs are planning identifiers only. They are not GitHub PR numbers o
 
 ### T2-06 — Publish One Immutable Adapter Directory
 
-- Status: N/A — not created.
+- Status: verified locally against W0 with synthetic safetensors; real PEFT output/S3 not run; PR
+  N/A — not created.
 - Goal: export and publish a complete PEFT artifact compatible with the shared W0 contract.
 - In scope: safe serialization, metrics, exact-byte manifest hashing, staged upload and `READY`
   last.
@@ -223,7 +238,8 @@ Suggested PR IDs are planning identifiers only. They are not GitHub PR numbers o
 
 ### T2-07 — Order Callback and Message Deletion Safely
 
-- Status: N/A — not created.
+- Status: verified locally including callback/delete crash points and exact replay; Backend/SQS not
+  run; PR N/A — not created.
 - Goal: make artifact, callback and SQS acknowledgement ordering safe under retry.
 - In scope: successful/failed/cancelled callback retries, deletion gate, replay and crash-point
   tests.

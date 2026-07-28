@@ -7,18 +7,18 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-07-23T21:09:01-04:00 |
-| Phase | W2 — planned, not started |
-| Status | W1 local implementation verified; Version 0 remaining work split into proposed PRs |
-| Branch | `T0_dev` |
-| Current/base commit | `ba07cb2` |
+| Last updated | 2026-07-27T20:17:41-04:00 |
+| Phase | W2 — target-GPU preparation |
+| Status | W1 local implementation plus development telemetry verified; real GPU/AWS smoke remains unverified |
+| Branch | `main` |
+| Current/base commit | `a3156a4` |
 | Resulting commit | `uncommitted` |
 | PR | N/A — no Git remote/PR detected |
-| Last verified environment | local `appDev`; Python 3.11.14; CPU filesystem and in-process S3/vLLM fakes |
-| Last verified outcome | W0 moved to `contracts/w0` and W1 to `gpu_working/adapter_manager`; validator, 8 W0 tests, Ruff, strict mypy and all 41 W1 tests pass |
+| Last verified environment | local macOS arm64 `appDev`; Python 3.11.14; CPU filesystem plus in-process S3/vLLM/GPU/event fakes |
+| Last verified outcome | Adapter Manager Ruff/strict-Mypy and all 45 tests pass, including loaded-LoRA, GPU-memory, token-rate and privacy/failure-isolation coverage |
 | AWS resources changed | none |
-| Current blocker | no W1 code blocker; real vLLM, GPU, AWS S3 and Backend integration remain outside current local evidence |
-| Next concrete step | create W2-01 for reproducible Adapter Manager container packaging |
+| Current blocker | MacBook Air M3 has no NVIDIA GPU; physical `nvidia-smi`, real vLLM usage chunks and capacity require target AWS GPU verification |
+| Next concrete step | verify the telemetry and pinned adapter path on the separately arranged AWS GPU environment before accepting W2 |
 
 ## Milestones
 
@@ -41,6 +41,7 @@
 | Local contract workspace | `Qwen/Qwen2.5-7B-Instruct@a09a35458c702b33eeacc393d103063234e8bc28` | 2026-07-23 | W0 validator and 8 contract/negative tests passed; no GPU/AWS runtime tested |
 | Local Adapter Manager (`appDev`) | Python 3.11.14; CPU fakes | 2026-07-23 | Ruff and strict mypy passed; 18 unit/contract/local integration tests passed; no real vLLM/GPU/AWS |
 | Local Adapter Manager (`appDev`) | Python 3.11.14; CPU fakes | 2026-07-23 | W1-E complete: Ruff and strict mypy passed; 41 unit/contract/local integration tests plus 8 W0 regressions passed; no real vLLM/GPU/AWS |
+| Local Working observability (`appDev`) | Python 3.11.14; fake one-GPU memory snapshot and vLLM usage chunks | 2026-07-27 | Ruff and strict Mypy passed over 19 source files; 45 tests passed; physical NVIDIA/vLLM/AWS behavior not run |
 
 ## Development Log
 
@@ -453,6 +454,61 @@
   - W2 real vLLM/GPU/AWS evidence remains unchanged and not started.
   - The move is uncommitted and no Git index, PR or AWS resource was changed.
 - Next step: create W2-01 and package `gpu_working/adapter_manager/` into a reproducible image.
+
+### 2026-07-27T20:17:41-04:00 — Add Working GPU, LoRA-residency and output-rate telemetry
+
+- Scope: Working Adapter Manager observability and Working design/development records; no
+  Terraform, Packer, AMI, AWS role or deployment change.
+- Branch: `main`.
+- Base commit: `a3156a4`.
+- Resulting commit: `uncommitted`.
+- PR: N/A — not created.
+- AWS environment: none.
+- Work completed:
+  - Added allowlisted `working-event-v1` JSON stdout events after runtime initialization, adapter
+    load/unload and non-streaming/streaming inference completion.
+  - Added registry-derived loaded-LoRA count to events and the Prometheus
+    `adapter_manager_loaded_loras` gauge.
+  - Added a bounded, fixed-path, no-shell `nvidia-smi` sampler for aggregate physical GPU
+    used/total bytes and an explicit unavailable state.
+  - Added vLLM `usage.completion_tokens`, monotonic duration, TTFT and output-tokens/second
+    observation; streaming asks vLLM for its final usage chunk and omits rate when usage is absent.
+  - Added fixed-schema Prometheus completion-token, duration, last-output-rate and GPU gauges.
+  - Kept prompts, responses, raw files and secrets outside logs/labels, made observability failure
+    non-authoritative and retained Working's read-only adapter-S3 boundary.
+- Observable effect:
+  - An AWS GPU smoke can monitor physical memory pressure, mounted adapter count and measured
+    generation rate through stdout and `/metrics`.
+  - No AWS log bucket write was added for Working; CloudWatch Agent/Prometheus collection remains
+    the deployment path.
+- Verification:
+  - `conda run -n appDev ruff format --check gpu_working/adapter_manager` → 28 files already
+    formatted.
+  - `conda run -n appDev ruff check gpu_working/adapter_manager` → passed.
+  - Strict Mypy over 19 Adapter Manager source files → passed.
+  - Adapter Manager pytest suite → 45 passed with one upstream TestClient deprecation warning.
+  - Tests cover multi-GPU CSV aggregation, LoRA gauge transitions, non-streaming and streaming
+    completion-token rates, physical-memory metric projection, prompt exclusion and logger failure
+    isolation.
+- Files/artifacts:
+  - `gpu_working/adapter_manager/src/adapter_manager/events.py`
+  - `gpu_working/adapter_manager/src/adapter_manager/telemetry.py`
+  - `gpu_working/adapter_manager/src/adapter_manager/metrics.py`
+  - `gpu_working/adapter_manager/src/adapter_manager/service.py`
+  - `gpu_working/adapter_manager/src/adapter_manager/app.py`
+  - `gpu_working/adapter_manager/tests/`
+  - `gpu_working/adapter_manager/README.md`
+  - `routeMap/GPU_WORKING_EC2_DESIGN.md`
+  - `routeMap/GPU_WORKING_EC2_DEV_DOC.md`
+- Known limitations:
+  - MacBook Air M3 has no NVIDIA GPU, so the real executable path, device visibility, memory
+    accounting and sampling overhead are unverified.
+  - W2 must verify that the selected vLLM build accepts `stream_options.include_usage` and emits
+    the final usage chunk.
+  - Output tokens/second is an end-to-end completion rate, not raw decode throughput, and the
+    current gauge keeps only the most recent observed rate.
+- Next step: run W2 on the separately arranged target AWS GPU and record physical memory before/
+  after LoRA loads, multiple-adapter residency, usage chunks, TTFT and steady-state tokens/second.
 
 ## Failures and Corrections
 

@@ -30,6 +30,19 @@ Real target-GPU loading is W2. AMIs, AWS networking and the one-node deployment 
 - Chat rejects absent or restarted adapter state and never substitutes the base model.
 - Prompts, responses, secret values and raw files are not added to ordinary logs or metric labels.
 
+## Development telemetry
+
+Adapter Manager emits allowlisted one-line JSON events to stdout after initialization, adapter
+load/unload and inference completion. Each event includes the current loaded-LoRA count. When the
+fixed-path `nvidia-smi` probe is available, it also includes aggregate physical GPU used/total
+bytes; otherwise `gpuAvailable=false` is explicit and request correctness is unchanged.
+
+Non-streaming output rate uses vLLM's `usage.completion_tokens` and monotonic duration. Streaming
+requests ask vLLM to include its final usage chunk and report tokens/s only when that usage is
+actually returned; response text length is never treated as a token count. `/metrics` exposes the
+same fixed-schema LoRA, generation and GPU values for CloudWatch/Prometheus collection. Working
+does not gain S3 write permission for logs.
+
 ## Required runtime configuration
 
 All size, capacity and timeout values are required deployment inputs. This package intentionally

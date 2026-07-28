@@ -1,0 +1,2 @@
+# T2 local worker core uses only the Python standard library.
+# AWS, HTTP and trainer implementations enter through typed ports.

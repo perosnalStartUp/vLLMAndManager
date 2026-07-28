@@ -1,0 +1,33 @@
+{
+  "counts": {
+    "acceptedPairCount": 2,
+    "duplicatePairCount": 0,
+    "evalPairCount": 1,
+    "maximumSequenceTokens": 141,
+    "normalizedRecordCount": 2,
+    "pairCandidateCount": 2,
+    "sourceCount": 2,
+    "totalSequenceTokens": 282,
+    "trainPairCount": 1
+  },
+  "createdAt": "2026-07-27T19:00:00-04:00",
+  "datasetId": "00000000-0000-4000-8000-000000000004",
+  "datasetVersion": "fixture-v1",
+  "limits": {
+    "maxRecords": 10000,
+    "maxSequenceTokens": 2048,
+    "maxTotalTokens": 20480000
+  },
+  "pairBuilder": {
+    "method": "deterministic-fake-v1",
+    "privacyClass": "synthetic-only"
+  },
+  "schemaVersion": "dataset-quality-report-v1",
+  "sequenceCounter": {
+    "method": "deterministic-fake-character-v1",
+    "tokenizerRepo": "Qwen/Qwen2.5-7B-Instruct",
+    "tokenizerRevision": "a09a35458c702b33eeacc393d103063234e8bc28",
+    "verifiedTokenizer": false
+  },
+  "syntheticOnly": true
+}

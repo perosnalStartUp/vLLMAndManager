@@ -5,7 +5,7 @@ import copy
 import hashlib
 import json
 import struct
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -15,7 +15,9 @@ import pytest
 from adapter_manager.api_models import LoadLoraRequest
 from adapter_manager.config import Settings
 from adapter_manager.contracts import runtime_lora_name
+from adapter_manager.events import EventField
 from adapter_manager.source import DownloadResult, SourceNotFound, SourceTooLarge
+from adapter_manager.telemetry import GpuMemorySnapshot
 from adapter_manager.vllm import RuntimeReply, RuntimeStream
 
 
@@ -127,6 +129,7 @@ class FakeVllm:
             "id": "fixture-response",
             "model": model,
             "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}}],
+            "usage": {"completion_tokens": 2, "prompt_tokens": 3, "total_tokens": 5},
         }
         return RuntimeReply(
             status_code=200,
@@ -149,6 +152,21 @@ class FakeVllm:
                     )
                     + "\n\n"
                 ).encode(),
+                (
+                    "data: "
+                    + json.dumps(
+                        {
+                            "model": model,
+                            "choices": [],
+                            "usage": {
+                                "completion_tokens": 2,
+                                "prompt_tokens": 3,
+                                "total_tokens": 5,
+                            },
+                        }
+                    )
+                    + "\n\n"
+                ).encode(),
                 b"data: [DONE]\n\n",
             ]
         )
@@ -158,6 +176,43 @@ class FakeVllm:
 
     def restart(self) -> None:
         self.models = {"qwen-7b"}
+
+
+class FakeEventLogger:
+    def __init__(self) -> None:
+        self.events: list[dict[str, object]] = []
+        self.fail = False
+
+    def emit(
+        self,
+        *,
+        event: str,
+        level: str,
+        fields: Mapping[str, EventField] | None = None,
+    ) -> None:
+        if self.fail:
+            raise RuntimeError("synthetic event logger failure")
+        self.events.append(
+            {
+                "event": event,
+                "level": level,
+                "fields": dict(fields or {}),
+            }
+        )
+
+
+class FakeGpuTelemetry:
+    def __init__(self, snapshot: GpuMemorySnapshot | None = None) -> None:
+        self.snapshot = snapshot or GpuMemorySnapshot(
+            gpu_count=1,
+            used_bytes=10 * 1_048_576,
+            total_bytes=24 * 1_048_576,
+        )
+        self.calls = 0
+
+    async def sample(self) -> GpuMemorySnapshot | None:
+        self.calls += 1
+        return self.snapshot
 
 
 @pytest.fixture
