@@ -7,9 +7,11 @@ import json
 import os
 from collections.abc import Sequence
 
+from training_worker.aws_adapters import AwsAdapterError
 from training_worker.contracts import validate_bucket_name
 from training_worker.preflight import PreflightError, run_preflight
 from training_worker.qlora import QloraRuntimeConfig
+from training_worker.runtime import RuntimeHealth, RuntimeStartupError, run_runtime
 from training_worker.runtime_config import (
     RuntimeConfig,
     RuntimeConfigurationError,
@@ -26,6 +28,9 @@ def parser() -> argparse.ArgumentParser:
     package.add_argument("--require-linux-amd64", action="store_true")
     package.add_argument("--require-cuda", action="store_true")
     subcommands.add_parser("runtime-preflight")
+    run = subcommands.add_parser("run")
+    run.add_argument("--once", action="store_true")
+    subcommands.add_parser("health")
     return result
 
 
@@ -38,6 +43,20 @@ def _error(message: str) -> int:
         ),
     )
     return 2
+
+
+def _runtime_error(message: str = "Training worker runtime failed.") -> int:
+    print(
+        json.dumps(
+            {
+                "errorCode": "RUNTIME_FAILED",
+                "message": message,
+            },
+            separators=(",", ":"),
+            sort_keys=True,
+        ),
+    )
+    return 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -87,6 +106,44 @@ def main(argv: Sequence[str] | None = None) -> int:
                 sort_keys=True,
             )
         )
+        return 0
+    if args.command == "health":
+        try:
+            config = RuntimeConfig.from_environment(os.environ)
+            ready = RuntimeHealth(config).is_ready()
+        except (RuntimeConfigurationError, RuntimeError, ValueError):
+            ready = False
+        print(
+            json.dumps(
+                {"status": "ready" if ready else "unhealthy"},
+                separators=(",", ":"),
+                sort_keys=True,
+            )
+        )
+        return 0 if ready else 1
+    if args.command == "run":
+        try:
+            config = RuntimeConfig.from_environment(os.environ)
+            result = run_runtime(config, once=args.once)
+        except RuntimeConfigurationError as error:
+            return _error(str(error))
+        except (AwsAdapterError, PreflightError, RuntimeStartupError, ValueError) as error:
+            return _runtime_error(str(error))
+        except Exception:
+            return _runtime_error()
+        if args.once:
+            assert result is not None
+            print(
+                json.dumps(
+                    {
+                        "jobId": result.job_id,
+                        "outcome": result.outcome.value,
+                        "status": "completed",
+                    },
+                    separators=(",", ":"),
+                    sort_keys=True,
+                )
+            )
         return 0
     if args.command == "preflight":
         try:

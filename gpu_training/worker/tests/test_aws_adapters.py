@@ -250,3 +250,38 @@ def test_backend_non_success_status_is_content_free() -> None:
         )
 
     assert "private" not in str(error.value)
+
+
+def test_backend_control_retries_transient_status_before_returning_exact_bytes() -> None:
+    delays: list[float] = []
+    adapter = BackendHttpAdapter(
+        base_url="https://backend.internal.example",
+        tokens=StaticToken(),
+        transport=FakeTransport(
+            [
+                HttpResponse(status=503, body=b"transient"),
+                HttpResponse(status=200, body=b'{"action":"continue"}'),
+            ]
+        ),
+        control_max_attempts=2,
+        sleep=delays.append,
+    )
+
+    assert adapter.get(job_id=JOB_ID) == b'{"action":"continue"}'
+    assert delays == [1]
+
+
+def test_backend_control_does_not_retry_non_retryable_status() -> None:
+    delays: list[float] = []
+    adapter = BackendHttpAdapter(
+        base_url="https://backend.internal.example",
+        tokens=StaticToken(),
+        transport=FakeTransport([HttpResponse(status=403, body=b"private response")]),
+        control_max_attempts=3,
+        sleep=delays.append,
+    )
+
+    with pytest.raises(AwsAdapterError):
+        adapter.get(job_id=JOB_ID)
+
+    assert delays == []

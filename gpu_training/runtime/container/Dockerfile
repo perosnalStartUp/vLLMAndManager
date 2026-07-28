@@ -1,6 +1,7 @@
 FROM --platform=linux/amd64 python:3.13.7-slim@sha256:2be5d3cb08aa616c6e38d922bd7072975166b2de772004f79ee1bae59fe983dc
 
 ARG TRAINING_CODE_COMMIT
+RUN python -c 'import os, re; assert re.fullmatch(r"[0-9a-f]{40}", os.environ["TRAINING_CODE_COMMIT"])'
 
 LABEL org.opencontainers.image.title="personal-lora-training-worker" \
       org.opencontainers.image.revision="${TRAINING_CODE_COMMIT}" \
@@ -9,6 +10,7 @@ LABEL org.opencontainers.image.title="personal-lora-training-worker" \
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/opt/personal-lora-training/app:/opt/personal-lora-training/contracts/t0 \
+    IMAGE_TRAINING_CODE_COMMIT=${TRAINING_CODE_COMMIT} \
     HF_HOME=/var/lib/personal-lora-training/model-cache/huggingface \
     TRANSFORMERS_CACHE=/var/lib/personal-lora-training/model-cache/huggingface \
     HF_HUB_DISABLE_TELEMETRY=1 \
@@ -48,4 +50,6 @@ USER 10001:10001
 STOPSIGNAL SIGTERM
 
 ENTRYPOINT ["python", "-m", "training_worker"]
-CMD ["package-preflight", "--require-linux-amd64"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
+    CMD ["python", "-m", "training_worker", "health"]
+CMD ["run"]

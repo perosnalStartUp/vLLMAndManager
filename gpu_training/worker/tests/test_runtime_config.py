@@ -31,10 +31,19 @@ def _environment() -> dict[str, str]:
         "TRAINING_EVALUATION_MAX_LOSS": "1.25",
         "TRAINING_ARTIFACT_VERSION": "candidate-v1",
         "TRAINING_CODE_COMMIT": "1" * 40,
+        "IMAGE_TRAINING_CODE_COMMIT": "1" * 40,
         "TRAINING_CONTAINER_IMAGE_DIGEST": f"sha256:{'2' * 64}",
         "TRAINING_AMI_ID": f"ami-{'3' * 17}",
         "TRAINING_WORKSPACE_ROOT": "/var/lib/personal-lora-training/workspace",
         "TRAINING_MODEL_CACHE_ROOT": "/var/lib/personal-lora-training/model-cache",
+        "TRAINING_VISIBILITY_TIMEOUT_SECONDS": "900",
+        "TRAINING_VISIBILITY_RENEW_INTERVAL_SECONDS": "300",
+        "TRAINING_VISIBILITY_RETRY_INTERVAL_SECONDS": "30",
+        "TRAINING_VISIBILITY_MAX_FAILURES": "3",
+        "TRAINING_MAX_RAW_DATASET_BYTES": "268435456",
+        "TRAINING_MAX_PROCESSED_DATASET_BYTES": "536870912",
+        "TRAINING_MAX_CHECKPOINT_BYTES": "1073741824",
+        "TRAINING_CALLBACK_MAX_ATTEMPTS": "5",
     }
 
 
@@ -45,6 +54,8 @@ def test_runtime_config_requires_all_deployment_addresses_and_identities() -> No
     assert config.working_max_lora_rank == 8
     assert config.evaluation_max_loss == 1.25
     assert config.workspace_root == Path("/var/lib/personal-lora-training/workspace")
+    assert config.visibility_timeout_seconds == 900
+    assert config.max_checkpoint_bytes == 1_073_741_824
 
 
 @pytest.mark.parametrize(
@@ -61,6 +72,10 @@ def test_runtime_config_requires_all_deployment_addresses_and_identities() -> No
         ("TRAINING_CONTAINER_IMAGE_DIGEST", "latest"),
         ("TRAINING_AMI_ID", "ami-placeholder"),
         ("TRAINING_WORKSPACE_ROOT", "relative"),
+        ("TRAINING_VISIBILITY_TIMEOUT_SECONDS", "43201"),
+        ("TRAINING_VISIBILITY_RENEW_INTERVAL_SECONDS", "900"),
+        ("TRAINING_VISIBILITY_RETRY_INTERVAL_SECONDS", "300"),
+        ("TRAINING_CALLBACK_MAX_ATTEMPTS", "21"),
     ],
 )
 def test_runtime_config_rejects_unsafe_or_floating_values(

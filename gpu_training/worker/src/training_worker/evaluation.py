@@ -90,14 +90,14 @@ def _response(value: object, label: str, max_bytes: int) -> str:
 
 
 class EvaluationGate:
-    """Require trainer, PEFT reload and Working evidence before publication."""
+    """Require per-job trainer/PEFT evidence and optional release-gate Working evidence."""
 
     def __init__(
         self,
         *,
         thresholds: EvaluationThresholds,
         saved_adapter: SavedAdapterEvaluatorPort,
-        working: WorkingCompatibilityPort,
+        working: WorkingCompatibilityPort | None = None,
     ) -> None:
         self._thresholds = thresholds
         self._saved_adapter = saved_adapter
@@ -132,27 +132,28 @@ class EvaluationGate:
                 self._thresholds.max_response_bytes,
             )
 
-        working = self._working.load_chat_unload(adapter_files=output.adapter_files)
-        if (
-            working.model_id != "qwen-7b"
-            or working.model_repo != MODEL_REPO
-            or working.model_revision != MODEL_REVISION
-            or working.adapter_loaded is not True
-        ):
-            raise EvaluationGateError("Working load evidence is incompatible")
-        _response(
-            working.response,
-            "Working smoke response",
-            self._thresholds.max_response_bytes,
-        )
-
         metrics: dict[str, str | int | float | bool | None] = {
             "eval_loss": trainer_loss,
             "peft_reload_eval_loss": reload_loss,
             "peft_reload_smoke_count": len(reload_evidence.smoke_responses),
             "peft_reload_smoke_passed": True,
-            "working_load_smoke_passed": True,
         }
+        if self._working is not None:
+            working = self._working.load_chat_unload(adapter_files=output.adapter_files)
+            if (
+                working.model_id != "qwen-7b"
+                or working.model_repo != MODEL_REPO
+                or working.model_revision != MODEL_REVISION
+                or working.adapter_loaded is not True
+            ):
+                raise EvaluationGateError("Working load evidence is incompatible")
+            _response(
+                working.response,
+                "Working smoke response",
+                self._thresholds.max_response_bytes,
+            )
+            metrics["working_load_smoke_passed"] = True
+
         metrics_bytes = (
             json.dumps(metrics, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
         ).encode("utf-8")

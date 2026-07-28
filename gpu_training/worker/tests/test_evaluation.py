@@ -56,6 +56,25 @@ def test_gate_rebuilds_finite_metrics_after_saved_peft_and_working_smokes() -> N
     )
 
 
+def test_production_job_gate_uses_real_saved_peft_without_cross_service_working_call() -> None:
+    saved = FakeSavedAdapterEvaluator()
+    evaluated = EvaluationGate(
+        thresholds=EvaluationThresholds(max_eval_loss=1.0),
+        saved_adapter=saved,
+    ).evaluate(
+        output=trainer_output(),
+        eval_dataset_bytes=b"synthetic-eval-dataset",
+    )
+
+    assert len(saved.calls) == 1
+    assert evaluated.evaluation_summary == {
+        "eval_loss": 0.5,
+        "peft_reload_eval_loss": 0.5,
+        "peft_reload_smoke_count": 1,
+        "peft_reload_smoke_passed": True,
+    }
+
+
 @pytest.mark.parametrize("loss", [float("nan"), float("inf"), 1.1])
 def test_trainer_loss_must_be_finite_and_within_predeclared_threshold(loss: float) -> None:
     output = trainer_output()

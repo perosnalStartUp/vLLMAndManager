@@ -261,12 +261,14 @@ def _mark_adapter_for_inference(model: Any) -> None:
 
 
 class _Termination:
-    def __init__(self) -> None:
+    def __init__(self, previous_handler: Any) -> None:
         self.requested = False
+        self._previous_handler = previous_handler
 
     def request(self, signum: int, frame: FrameType | None) -> None:
-        del signum, frame
         self.requested = True
+        if callable(self._previous_handler):
+            self._previous_handler(signum, frame)
 
 
 class HuggingFaceQloraTrainer:
@@ -300,11 +302,12 @@ class HuggingFaceQloraTrainer:
         parsed = parse_processed_dataset(dataset_bytes)
         modules = self._modules or FrameworkModules.load()
         self._verify_hardware(modules)
-        termination = _Termination()
         previous_handler: Any = None
         signal_installed = threading.current_thread() is threading.main_thread()
         if signal_installed:
             previous_handler = signal.getsignal(signal.SIGTERM)
+        termination = _Termination(previous_handler)
+        if signal_installed:
             signal.signal(signal.SIGTERM, termination.request)
         try:
             return self._run(

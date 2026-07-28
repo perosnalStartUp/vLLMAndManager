@@ -1,0 +1,25 @@
+[Unit]
+Description=Personal LoRA GPU Training Worker
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/personal-lora-training/image.env
+ConditionPathExists=/run/personal-lora-training/runtime.env
+ConditionPathIsDirectory=/var/lib/personal-lora-training/workspace
+ConditionPathIsDirectory=/var/lib/personal-lora-training/model-cache
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/personal-lora-training/image.env
+ExecStartPre=/usr/bin/docker pull ${TRAINING_IMAGE_REFERENCE}
+ExecStartPre=/usr/bin/docker run --rm --platform linux/amd64 --gpus device=0 --env-file /run/personal-lora-training/runtime.env --volume /var/lib/personal-lora-training/workspace:/var/lib/personal-lora-training/workspace --volume /var/lib/personal-lora-training/model-cache:/var/lib/personal-lora-training/model-cache ${TRAINING_IMAGE_REFERENCE} runtime-preflight
+ExecStart=/usr/bin/docker run --rm --init --name personal-lora-training-worker --platform linux/amd64 --gpus device=0 --stop-timeout 300 --env-file /run/personal-lora-training/runtime.env --volume /var/lib/personal-lora-training/workspace:/var/lib/personal-lora-training/workspace --volume /var/lib/personal-lora-training/model-cache:/var/lib/personal-lora-training/model-cache ${TRAINING_IMAGE_REFERENCE} run
+ExecStop=/usr/bin/docker stop --time 300 personal-lora-training-worker
+Restart=on-failure
+RestartSec=15
+TimeoutStartSec=0
+TimeoutStopSec=330
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

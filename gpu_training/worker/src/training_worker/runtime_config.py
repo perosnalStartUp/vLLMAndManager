@@ -48,6 +48,18 @@ def _positive_int(environment: Mapping[str, str], name: str) -> int:
     return int(value)
 
 
+def _bounded_positive_int(
+    environment: Mapping[str, str],
+    name: str,
+    *,
+    maximum: int,
+) -> int:
+    value = _positive_int(environment, name)
+    if value > maximum:
+        raise RuntimeConfigurationError(f"{name} exceeds {maximum}")
+    return value
+
+
 def _positive_float(environment: Mapping[str, str], name: str) -> float:
     value = _required(environment, name)
     try:
@@ -118,6 +130,14 @@ class RuntimeConfig:
     ami_id: str
     workspace_root: Path
     model_cache_root: Path
+    visibility_timeout_seconds: int
+    visibility_renew_interval_seconds: int
+    visibility_retry_interval_seconds: int
+    visibility_max_failures: int
+    max_raw_dataset_bytes: int
+    max_processed_dataset_bytes: int
+    max_checkpoint_bytes: int
+    callback_max_attempts: int
 
     @classmethod
     def from_environment(cls, environment: Mapping[str, str]) -> RuntimeConfig:
@@ -152,6 +172,11 @@ class RuntimeConfig:
         code_commit = _required(environment, "TRAINING_CODE_COMMIT")
         if COMMIT_PATTERN.fullmatch(code_commit) is None:
             raise RuntimeConfigurationError("TRAINING_CODE_COMMIT is invalid")
+        image_code_commit = _required(environment, "IMAGE_TRAINING_CODE_COMMIT")
+        if image_code_commit != code_commit:
+            raise RuntimeConfigurationError(
+                "TRAINING_CODE_COMMIT differs from the image build identity"
+            )
         image_digest = _required(environment, "TRAINING_CONTAINER_IMAGE_DIGEST")
         if DIGEST_PATTERN.fullmatch(image_digest) is None:
             raise RuntimeConfigurationError("TRAINING_CONTAINER_IMAGE_DIGEST is invalid")
@@ -165,6 +190,29 @@ class RuntimeConfig:
         model_cache_root = _absolute_directory(environment, "TRAINING_MODEL_CACHE_ROOT")
         if workspace_root == model_cache_root:
             raise RuntimeConfigurationError("runtime roots must differ")
+        visibility_timeout = _bounded_positive_int(
+            environment,
+            "TRAINING_VISIBILITY_TIMEOUT_SECONDS",
+            maximum=43_200,
+        )
+        visibility_renew = _bounded_positive_int(
+            environment,
+            "TRAINING_VISIBILITY_RENEW_INTERVAL_SECONDS",
+            maximum=43_199,
+        )
+        visibility_retry = _bounded_positive_int(
+            environment,
+            "TRAINING_VISIBILITY_RETRY_INTERVAL_SECONDS",
+            maximum=43_198,
+        )
+        if visibility_renew >= visibility_timeout:
+            raise RuntimeConfigurationError(
+                "TRAINING_VISIBILITY_RENEW_INTERVAL_SECONDS must be below the timeout"
+            )
+        if visibility_retry >= visibility_renew:
+            raise RuntimeConfigurationError(
+                "TRAINING_VISIBILITY_RETRY_INTERVAL_SECONDS must be below the renew interval"
+            )
         return cls(
             region=region,
             bucket=bucket,
@@ -185,6 +233,34 @@ class RuntimeConfig:
             ami_id=ami_id,
             workspace_root=workspace_root,
             model_cache_root=model_cache_root,
+            visibility_timeout_seconds=visibility_timeout,
+            visibility_renew_interval_seconds=visibility_renew,
+            visibility_retry_interval_seconds=visibility_retry,
+            visibility_max_failures=_bounded_positive_int(
+                environment,
+                "TRAINING_VISIBILITY_MAX_FAILURES",
+                maximum=20,
+            ),
+            max_raw_dataset_bytes=_bounded_positive_int(
+                environment,
+                "TRAINING_MAX_RAW_DATASET_BYTES",
+                maximum=2_147_483_648,
+            ),
+            max_processed_dataset_bytes=_bounded_positive_int(
+                environment,
+                "TRAINING_MAX_PROCESSED_DATASET_BYTES",
+                maximum=2_147_483_648,
+            ),
+            max_checkpoint_bytes=_bounded_positive_int(
+                environment,
+                "TRAINING_MAX_CHECKPOINT_BYTES",
+                maximum=2_147_483_648,
+            ),
+            callback_max_attempts=_bounded_positive_int(
+                environment,
+                "TRAINING_CALLBACK_MAX_ATTEMPTS",
+                maximum=20,
+            ),
         )
 
     def redacted_summary(self) -> dict[str, object]:
@@ -204,4 +280,12 @@ class RuntimeConfig:
             "amiId": self.ami_id,
             "workspaceRoot": str(self.workspace_root),
             "modelCacheRoot": str(self.model_cache_root),
+            "visibilityTimeoutSeconds": self.visibility_timeout_seconds,
+            "visibilityRenewIntervalSeconds": self.visibility_renew_interval_seconds,
+            "visibilityRetryIntervalSeconds": self.visibility_retry_interval_seconds,
+            "visibilityMaxFailures": self.visibility_max_failures,
+            "maxRawDatasetBytes": self.max_raw_dataset_bytes,
+            "maxProcessedDatasetBytes": self.max_processed_dataset_bytes,
+            "maxCheckpointBytes": self.max_checkpoint_bytes,
+            "callbackMaxAttempts": self.callback_max_attempts,
         }

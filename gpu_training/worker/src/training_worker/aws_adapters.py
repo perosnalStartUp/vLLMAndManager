@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import ssl
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol, cast
 from urllib.error import HTTPError, URLError
@@ -339,13 +341,23 @@ class BackendHttpAdapter:
         tokens: SecretTokenProvider,
         transport: HttpTransport,
         timeout_seconds: float = 10.0,
+        control_max_attempts: int = 3,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         if timeout_seconds <= 0:
             raise ValueError("backend timeout must be positive")
+        if (
+            not isinstance(control_max_attempts, int)
+            or isinstance(control_max_attempts, bool)
+            or control_max_attempts <= 0
+        ):
+            raise ValueError("control_max_attempts must be a positive integer")
         self._base_url = base_url
         self._tokens = tokens
         self._transport = transport
         self._timeout_seconds = timeout_seconds
+        self._control_max_attempts = control_max_attempts
+        self._sleep = sleep
 
     def post(self, *, path: str, idempotency_key: str, body: bytes) -> bytes:
         response = self._transport.request(
@@ -366,20 +378,27 @@ class BackendHttpAdapter:
 
     def get(self, *, job_id: str) -> bytes:
         path = f"/api/v1/internal/training-jobs/{job_id}"
-        try:
-            response = self._transport.request(
-                method="GET",
-                url=f"{self._base_url}{path}",
-                headers={
-                    "Authorization": f"Bearer {self._tokens.token()}",
-                    "Accept": "application/json",
-                },
-                body=None,
-                timeout_seconds=self._timeout_seconds,
-                max_response_bytes=MAX_BACKEND_RESPONSE_BYTES,
-            )
-        except CallbackTransportError:
-            raise AwsAdapterError("Backend control transport failed") from None
-        if not 200 <= response.status < 300:
-            raise AwsAdapterError("Backend control request failed")
-        return response.body
+        for attempt in range(1, self._control_max_attempts + 1):
+            try:
+                response = self._transport.request(
+                    method="GET",
+                    url=f"{self._base_url}{path}",
+                    headers={
+                        "Authorization": f"Bearer {self._tokens.token()}",
+                        "Accept": "application/json",
+                    },
+                    body=None,
+                    timeout_seconds=self._timeout_seconds,
+                    max_response_bytes=MAX_BACKEND_RESPONSE_BYTES,
+                )
+            except CallbackTransportError:
+                if attempt == self._control_max_attempts:
+                    raise AwsAdapterError("Backend control transport failed") from None
+            else:
+                if 200 <= response.status < 300:
+                    return response.body
+                retryable = response.status in {408, 425, 429} or response.status >= 500
+                if not retryable or attempt == self._control_max_attempts:
+                    raise AwsAdapterError("Backend control request failed")
+            self._sleep(min(2 ** (attempt - 1), 5))
+        raise AssertionError("control retry loop exhausted without returning")

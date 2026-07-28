@@ -1,8 +1,10 @@
-# Training Worker Core
+# Training Worker
 
-This package implements the local T2 worker core against the frozen T0 and W0 contracts. Runtime
-integrations remain behind typed ports so the correctness rules can be tested without AWS, a GPU,
-credentials or private data.
+This package contains both the replay-safe T2 core and its production AWS composition root. The
+default container command uses only the real AWS/GPU implementations: boto3 SQS/S3/Auto Scaling/
+Secrets Manager clients, S3 conditional job state, IMDSv2 EC2 identity, the pinned QLoRA trainer,
+saved-PEFT reload evaluation and HTTPS Backend control/callbacks. In-memory stores and fakes are
+not reachable from the production entrypoint.
 
 Implemented behavior:
 
@@ -26,9 +28,60 @@ credential and exception text fields are not accepted. S3 logging is non-authori
 publication, callback and queue state never depend on a log write, and each event ID can be used to
 deduplicate an ambiguous archive retry.
 
-`InMemoryJobStateStore` and the test fakes are local evidence, not a durable production store.
-Candidate AWS adapters, TRL/PEFT runtime code and container inputs exist locally, but no image,
-AMI, AWS resource or real GPU execution has been verified.
+The production commands are:
+
+```text
+python -m training_worker runtime-preflight
+python -m training_worker run
+python -m training_worker run --once
+python -m training_worker health
+```
+
+`run` performs Linux/amd64/CUDA/dependency preflight, validates every runtime input, obtains the
+instance and AMI identities from IMDSv2, composes the AWS worker and then long-polls one SQS message
+at a time. `run --once` uses the same production composition but returns after one long poll; use
+it only with an isolated deployment-smoke queue. SIGTERM stops future polling and is chained into
+the trainer so an active job reaches its checkpoint interruption path before container shutdown.
+
+`health` checks the readiness marker written only after preflight, IMDS identity and production
+composition succeed. The marker is tied to the live worker PID and configured image digest. It
+does not open an HTTP service.
+
+The container environment must supply:
+
+```text
+TRAINING_AWS_REGION
+TRAINING_BUCKET
+TRAINING_QUEUE_URL
+TRAINING_BACKEND_BASE_URL
+TRAINING_CALLBACK_SECRET_ARN
+TRAINING_CALLBACK_SECRET_JSON_FIELD
+TRAINING_ASG_NAME
+TRAINING_KMS_KEY_ARN
+TRAINING_WORKING_MAX_LORA_RANK
+TRAINING_EVALUATION_MAX_LOSS
+TRAINING_ARTIFACT_VERSION
+TRAINING_CODE_COMMIT
+TRAINING_CONTAINER_IMAGE_DIGEST
+TRAINING_AMI_ID
+TRAINING_WORKSPACE_ROOT
+TRAINING_MODEL_CACHE_ROOT
+TRAINING_VISIBILITY_TIMEOUT_SECONDS
+TRAINING_VISIBILITY_RENEW_INTERVAL_SECONDS
+TRAINING_VISIBILITY_RETRY_INTERVAL_SECONDS
+TRAINING_VISIBILITY_MAX_FAILURES
+TRAINING_MAX_RAW_DATASET_BYTES
+TRAINING_MAX_PROCESSED_DATASET_BYTES
+TRAINING_MAX_CHECKPOINT_BYTES
+TRAINING_CALLBACK_MAX_ATTEMPTS
+```
+
+`IMAGE_TRAINING_CODE_COMMIT` is baked into the image and must match
+`TRAINING_CODE_COMMIT`. `TRAINING_AMI_ID` must match IMDSv2. The image digest is supplied by the
+release/deployment process because an image cannot contain its own final ECR digest.
+
+The EC2 instance role supplies AWS credentials. The environment contains only the callback secret
+ARN and JSON field name; the bearer value is fetched from Secrets Manager in memory.
 
 ## Preflight
 
@@ -41,6 +94,11 @@ PYTHONPATH=gpu_training/worker/src \
 
 This validates deployment-supplied bucket syntax and the cross-service Working maximum rank. It
 does not connect to AWS.
+
+Per-job success requires finite trainer metrics and a real saved-PEFT reload/evaluation on the
+Training GPU before `READY`. Working-vLLM compatibility is a release gate for the pinned training
+profile/image and is run on a controlled published artifact; it is not repeated for every customer
+job because the Working API intentionally accepts only committed `READY` artifacts.
 
 ## Verification
 
@@ -57,3 +115,6 @@ PYTHONDONTWRITEBYTECODE=1 \
 The suite invokes the frozen T0 dataset/callback validators and the W0 artifact/READY validator.
 Passing it is local contract and state-machine evidence only; it is not AWS, GPU, real-Qwen,
 performance, evaluation-quality or Working-vLLM compatibility evidence.
+
+The production implementation is present, but its first ECR image, AMI, SQS/S3/ASG execution and
+real Qwen GPU result remain unverified until the AWS deployment gate is run.

@@ -489,7 +489,6 @@ Before `READY`:
 - Adapter files/checksums are valid.
 - Eval values are finite.
 - Fixed style smoke prompts return non-empty output.
-- Adapter loads in a runtime matching production vLLM.
 - Basic leakage/regression checks complete.
 
 Quality thresholds evolve with product evaluation, but corrupt/incompatible artifacts never become
@@ -497,15 +496,23 @@ successful.
 
 The worker has a required fail-closed evaluation port between trainer output and publication.
 There is no default production loss threshold: deployment must supply a positive finite threshold
-approved before results are viewed. The gate requires finite trainer and saved-PEFT-reload losses,
-bounded non-empty fixed-prompt responses and a Working load/chat/unload result matching the frozen
-model repository/revision. Unit fakes exercise this ordering but do not satisfy the real PEFT or
-Working vLLM gates.
+approved before results are viewed. The per-job gate requires finite trainer and saved-PEFT-reload
+losses plus bounded non-empty fixed-prompt responses on the Training GPU.
+
+Working-vLLM compatibility is a release gate for the pinned training profile, dependency image and
+Working runtime, not a per-customer-job call. The Working API intentionally loads only committed
+directories with `READY`, so requiring Working load before that same job writes `READY` is an
+unexecutable cycle. T3-04 therefore loads one controlled published artifact through the exact
+production-matching Working Manager load/chat/unload path before the Training image/profile is
+approved. Working still rejects any later per-artifact incompatibility explicitly without falling
+back to the base model.
 
 ## 14. AWS Infrastructure
 
 - Private subnet, no public IP, no SSH.
 - SSM for operations.
+- IMDSv2 required. Containerized Training hosts use metadata response hop limit 2 so the worker can
+  obtain and verify its instance/AMI identity without an IMDSv1 fallback.
 - Encrypted EBS scratch/cache.
 - S3 prefixes for source/dataset/adapter/log/checkpoint.
 - Explicit S3 Versioning lifecycle for noncurrent adapter versions and expired delete markers,
@@ -764,3 +771,15 @@ Milestone status and dates are recorded only in the dev doc.
 - Consequence: event IDs support deduplication, buffers and segments are bounded, and log failure
   never gates artifact publication, callbacks or queue resolution. Real CloudWatch/S3 collection
   and retention remain deployment verification work.
+
+### 2026-07-27 — Separate per-job PEFT evaluation from Working release compatibility
+
+- Decision: require real saved-PEFT reload, finite loss and fixed-prompt evaluation for every
+  Training job before `READY`; require Working Manager load/chat/unload once as an AWS release gate
+  for each pinned Training profile/image and Working runtime combination.
+- Reason: the frozen Working API accepts only an immutable S3 directory that already contains a
+  valid `READY`. Requiring that API call before the same artifact writes `READY` creates an
+  impossible publication cycle and adds a cross-service dependency to every training job.
+- Consequence: production Training can complete independently after its local GPU evaluation.
+  T3-04 must still pass on a controlled published artifact before release approval, and Working
+  continues to reject an incompatible customer artifact without base-model fallback.

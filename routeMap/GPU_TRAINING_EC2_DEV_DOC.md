@@ -7,18 +7,18 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-07-27T20:17:41-04:00 |
-| Phase | T3 — runtime/evaluation preparation |
-| Status | T1 fake-only pipeline and T2 local worker verified; real Qwen/GPU/AWS remain unverified |
-| Branch | `main` |
-| Current/base commit | `a3156a4` |
+| Last updated | 2026-07-27T20:59:16-04:00 |
+| Phase | T3/T4 — production runtime and host supervision, AWS verification pending |
+| Status | production AWS composition, container entrypoint and systemd unit implemented; image, GPU and AWS execution unverified |
+| Branch | `check_dev` |
+| Current/base commit | `12a84c637b88f51e1f9b27a52a217179f89264ff` |
 | Resulting commit | `uncommitted` |
 | PR | N/A — no Git remote/PR detected |
-| Last verified environment | local macOS arm64; `appDev` Python 3.11.14; Ruff 0.15.18; Mypy 2.1.0; pytest 9.1.0; deterministic S3/GPU/event fakes |
-| Last verified outcome | Training worker format/lint/strict-Mypy and 117 tests pass, including privacy-bounded stdout/S3 log failure isolation; no AWS/GPU execution |
+| Last verified environment | local macOS arm64; `appDev` Python 3.11.14; Ruff 0.15.18; Mypy 2.1.0; pytest 9.1.0; no Docker/Podman/NVIDIA/systemd |
+| Last verified outcome | production composition/static boundaries pass; Worker 124, Dataset Builder 79, T0 65 and W0 8 tests pass; no image/AWS/GPU execution |
 | AWS resources changed | none |
-| Current blocker | real pair generation lacks product/privacy approval; real Qwen/GPU/Working evidence requires an approved target runtime |
-| Next concrete step | use the separately arranged target AWS GPU runtime to verify candidate training, CUDA metrics, S3 log collection and Working compatibility |
+| Current blocker | no image digest, Training AMI or target-AWS evidence exists; real pair generation also remains product/privacy blocked |
+| Next concrete step | build/push the image, run isolated EC2 GPU `verify.sh gpu`, then submit one controlled valid job and record the ECR/AMI/SQS/S3/ASG/GPU/callback evidence |
 
 ## Milestones
 
@@ -26,9 +26,9 @@
 |---|---|---|---|---|---|
 | T0 | Freeze queue/dataset/artifact/callback/profile contracts | verified | 2026-07-22 | 2026-07-23 | shared W0 plus all four T0 contract slices, 65 tests and static gates pass locally |
 | T1 | Dataset Builder and tiny fixture | verified fake-only | 2026-07-27 | 2026-07-27 | 80 tests plus byte-exact tiny-fixture rebuild; real pair generation remains privacy-blocked |
-| T2 | Local worker idempotency/checkpoint/callback | verified locally | 2026-07-27 | 2026-07-27 | 117 worker/evaluation/observability tests; frozen T0/W0 regression remains locally required |
-| T3 | Real Qwen 7B train and vLLM load smoke | in progress | 2026-07-27 | — | fail-closed evaluation/Working evidence gate implemented with fakes; no real GPU/model/Working run |
-| T4 | Training AMI, SQS/ASG and scale-from-zero | not started | — | — | — |
+| T2 | Local worker idempotency/checkpoint/callback | verified locally | 2026-07-27 | 2026-07-27 | 124 worker/evaluation/runtime tests; frozen T0/W0 regression remains locally required |
+| T3 | Real Qwen 7B train and vLLM load smoke | implemented, unverified | 2026-07-27 | — | production QLoRA/PEFT/AWS composition and image entrypoint exist; no image build, real GPU/model or Working run |
+| T4 | Training AMI, SQS/ASG and scale-from-zero | in progress | 2026-07-27 | — | systemd supervision and real AWS adapters implemented; no Packer AMI, AWS infrastructure or scale-from-zero evidence |
 | T5 | Failure drills, observability and runbook | not started | — | — | — |
 
 ## Verified Environments
@@ -46,6 +46,7 @@
 | Local T1 fake-only pipeline workspace | Python 3.13.7; deterministic pair/token fakes; no model/provider call | 2026-07-27 | T1-03/T1-04 privacy gate, pair validation, dedupe, source-disjoint split, atomic publication and byte-exact tiny fixture passed 80 tests |
 | Local T2 worker workspace | Python 3.13.7; in-memory SQS/S3/HTTP/control/state/GPU fakes | 2026-07-27 | format/lint/strict-Mypy and 72 tests passed; T0-01 through T0-04 and W0 validators passed; no AWS/GPU/Working runtime used |
 | Local Training observability workspace | `appDev` Python 3.11.14; in-memory immutable S3 and CUDA-progress fakes | 2026-07-27 | format/lint/strict-Mypy and 117 worker tests passed; stdout/S3 JSONL, retry, privacy allowlist and log-failure isolation covered; no AWS/GPU run |
+| Local production-composition workspace | `check_dev@12a84c637b88f51e1f9b27a52a217179f89264ff`; `appDev` Python 3.11.14; no Docker/NVIDIA/systemd | 2026-07-27 | production AWS composition, IMDSv2/AMI binding, runtime health, SIGTERM chaining and systemd/container definitions pass static/unit gates; 124 Worker, 79 Dataset Builder, 65 T0 and 8 W0 tests; image/AWS/GPU not run |
 
 ## Development Log
 
@@ -847,9 +848,107 @@
 - Next step: on the separately arranged target GPU environment, verify real CUDA progress,
   create-only/KMS S3 log writes, CloudWatch collection and retention before deployment acceptance.
 
+### 2026-07-27T20:59:16-04:00 — Implement the production AWS Training runtime and host entrypoint
+
+- Scope: Training-only production composition, container lifecycle, host supervision, evaluation
+  boundary and deployment documentation; no Terraform, Packer build, AMI, ECR image or AWS
+  resource was created or changed.
+- Branch: `check_dev`.
+- Base commit: `12a84c637b88f51e1f9b27a52a217179f89264ff`.
+- Resulting commit: `uncommitted`.
+- PR: N/A — no Git remote/PR detected.
+- AWS environment: none.
+- Work completed:
+  - Added a production composition root that uses boto3 SQS/S3/Auto Scaling/Secrets Manager,
+    conditional S3 job state, the real QLoRA trainer, real saved-PEFT evaluator and HTTPS Backend
+    control/callback clients; no in-memory store or fake is reachable from `run`.
+  - Added IMDSv2-only instance and AMI discovery, configured-AMI comparison and baked source-commit
+    comparison before accepting production work.
+  - Added explicit deployment-supplied visibility, dataset, checkpoint and callback retry bounds.
+  - Added `run`, `run --once` and `health`; the long-running command performs real CUDA preflight,
+    handles one SQS job at a time and chains SIGTERM into the trainer checkpoint path.
+  - Added a PID/image-digest-bound readiness marker and Docker `HEALTHCHECK` without adding an HTTP
+    service.
+  - Changed the image default from one-shot package preflight to the production worker.
+  - Added a systemd unit that pulls one immutable ECR digest, runs GPU preflight, mounts the
+    workspace/cache and supervises the worker with bounded shutdown time.
+  - Added bounded transient retry for authoritative Backend control reads.
+  - Removed the Dockerfile/dependency-lock text-parsing test and the Dataset Builder's exact
+    development-lock text assertion. Actual image build/start commands now own that evidence.
+  - Corrected the evaluation architecture: per-job publication requires real saved-PEFT evaluation;
+    Working Manager load/chat/unload is a release gate on a controlled already-published artifact
+    because the Working API cannot load a prefix before `READY`.
+- Observable effect:
+  - A target Linux amd64 GPU EC2 host can now start code that composes the real AWS/GPU worker,
+    rather than stopping after package preflight or depending on test fakes.
+  - An isolated `run --once` reaches IMDSv2 and a real SQS long poll. A controlled valid message
+    exercises the existing S3 ownership/dataset, ASG protection, training, evaluation, publication,
+    callback and deletion path.
+  - No claim is made that the image builds, the candidate dependencies work on a real GPU or any
+    AWS permission/network/runtime path has passed.
+- Verification:
+  - `conda run -n appDev ruff format --check gpu_training/worker
+    gpu_training/dataset_builder` → 62 files formatted.
+  - `conda run -n appDev ruff check gpu_training/worker
+    gpu_training/dataset_builder` → passed.
+  - strict Mypy over Worker source/tests → no issues in 40 files.
+  - strict Mypy over Dataset Builder source/tests/scripts → no issues in 22 files.
+  - Training Worker pytest → 124 passed.
+  - Dataset Builder pytest → 79 passed after removing one exact dependency-lock text test.
+  - all four T0 validators and 65 tests → passed.
+  - W0 validator and 8 tests → passed.
+  - `bash -n gpu_training/runtime/container/verify.sh` → passed; script mode is executable.
+  - `git diff --check` → passed.
+  - Docker/Podman image build/start: not run; neither CLI exists on the local host.
+  - systemd unit verification: not run; `systemd-analyze` is unavailable on the local macOS host.
+  - ECR, EC2, IMDSv2-from-container, NVIDIA, SQS, S3, ASG, Secrets Manager, Backend, CloudWatch and
+    Working-vLLM integration: not run; no AWS target was selected or changed.
+- Files/artifacts:
+  - `gpu_training/worker/src/training_worker/runtime.py`
+  - `gpu_training/worker/src/training_worker/runtime_config.py`
+  - `gpu_training/worker/src/training_worker/cli.py`
+  - `gpu_training/worker/src/training_worker/aws_adapters.py`
+  - `gpu_training/worker/src/training_worker/qlora.py`
+  - `gpu_training/worker/src/training_worker/evaluation.py`
+  - `gpu_training/worker/tests/`
+  - `gpu_training/runtime/container/Dockerfile`
+  - `gpu_training/runtime/container/verify.sh`
+  - `gpu_training/runtime/container/README.md`
+  - `gpu_training/runtime/systemd/`
+  - `gpu_training/dataset_builder/tests/test_package.py`
+  - `routeMap/GPU_TRAINING_EC2_DESIGN.md`
+  - `routeMap/GPU_TRAINING_EC2_PR_VERSION0.md`
+  - `routeMap/GPU_TRAINING_EC2_DEV_DOC.md`
+- Known limitations:
+  - T4-02 still needs the real Packer/AMI definition that installs the systemd unit, NVIDIA
+    runtime, ECR credential helper, CloudWatch agent and IMDSv2 hop-limit-2 launch setting.
+  - The final ECR digest must be supplied by the release flow; it cannot be self-baked into the
+    image. The runtime compares the configured AMI to IMDS and the configured source commit to the
+    baked image identity.
+  - Per-job PEFT evaluation is production code but unverified on Qwen/GPU. T3-04 still requires a
+    controlled published artifact through the production-matching Working Manager.
+  - An empty-queue `run --once` is startup/SQS evidence only. It does not prove job ownership,
+    visibility heartbeat, training, publication, callback or deletion.
+  - Real non-fixture dataset creation remains blocked on product/privacy approval for pair
+    generation.
+- Next step: build and push the exact image, configure an isolated On-Demand GPU EC2 target with
+  IMDSv2 hop limit 2 and the instance role, run `verify.sh gpu`, then submit one controlled valid
+  job and record the resulting image digest, AMI ID, GPU identity and full callback/SQS evidence.
+
 ## Failures and Corrections
 
-No runtime failures recorded yet.
+No AWS/GPU runtime failures recorded yet.
+
+### 2026-07-27T20:59:16-04:00 — Correct portable readiness liveness detection
+
+- Failure:
+  - The first readiness test used Linux `/proc/<pid>` directly and failed on the local macOS static
+    gate even though the target container is Linux.
+- Correction:
+  - Replaced the filesystem assumption with `os.kill(pid, 0)`, which checks the recorded live PID
+    without sending a signal and works in both the target container and the local gate.
+- Evidence:
+  - The repeated Worker format/lint/strict-Mypy gate and all 124 Worker tests passed.
 
 ### 2026-07-23T21:18:20-04:00 — Correct T0-01 formatting and type narrowing during the first gate
 

@@ -73,11 +73,11 @@ Suggested PR IDs are planning identifiers only. They are not GitHub PR numbers o
 | 13 | T2-05 | Cancellation polling and terminal behavior | T2-04 | verified locally; PR N/A |
 | 14 | T2-06 | Immutable artifact publication with `READY` last | T2-04 | verified locally; PR N/A |
 | 15 | T2-07 | Callback, message deletion and duplicate replay | T2-05, T2-06 | verified locally; PR N/A |
-| 16 | T3-01 | Training container and tiny local smoke | T2 complete | N/A — not created |
+| 16 | T3-01 | Production Training container and image smoke | T2 complete | implemented, unverified image build; PR N/A |
 | 17 | T3-02 | Real Qwen 7B single-GPU LoRA run | T3-01 | N/A — not created |
-| 18 | T3-03 | Evaluation gate and PEFT reload | T3-02 | N/A — not created |
+| 18 | T3-03 | Evaluation gate and PEFT reload | T3-02 | implemented, unverified on real GPU; PR N/A |
 | 19 | T3-04 | Working vLLM compatibility smoke | T3-03 | N/A — not created |
-| 20 | T4-01 | Host supervision and worker shutdown | T3-04 | N/A — not created |
+| 20 | T4-01 | Host supervision and worker shutdown | T3-04 | implemented, unverified on EC2; PR N/A |
 | 21 | T4-02 | Reproducible Training AMI definition | T4-01 | N/A — not created |
 | 22 | T4-03 | Private-EC2/SQS/S3 runtime validation | T4-02 | N/A — not created |
 | 23 | T5-01 | Retry, duplicate and interruption failure drills | T4-03 | N/A — not created |
@@ -248,11 +248,13 @@ Suggested PR IDs are planning identifiers only. They are not GitHub PR numbers o
 
 ### T3-01 — Package the Training Runtime
 
-- Status: N/A — not created.
-- Goal: create a reproducible container and run the worker with a tiny local model/fixture.
-- In scope: pinned dependencies, non-root entrypoint where compatible, health/logging behavior and
-  CPU/tiny-model smoke tests.
-- Acceptance: image build and local smoke are repeatable; no real-GPU success is claimed.
+- Status: implemented, unverified — production AWS composition and container entrypoint exist;
+  Docker/ECR/AWS GPU execution has not run.
+- Goal: create a reproducible production container that starts the real AWS/GPU worker.
+- In scope: pinned dependencies, non-root entrypoint, IMDSv2 identity, boto3 composition,
+  Docker health, actual image build and isolated AWS `run --once` smoke.
+- Acceptance: the image builds, starts on the target GPU, becomes healthy and completes one
+  production-composition long poll; an empty queue does not claim a completed training job.
 
 ### T3-02 — Run Real Qwen 7B LoRA Training
 
@@ -265,7 +267,8 @@ Suggested PR IDs are planning identifiers only. They are not GitHub PR numbers o
 
 ### T3-03 — Enforce the Evaluation Gate
 
-- Status: N/A — not created.
+- Status: implemented, unverified — real saved-PEFT evaluator is composed in the production
+  worker; no target-GPU evaluation has run.
 - Goal: prevent publication of adapters that do not meet approved quality/safety criteria.
 - In scope: deterministic evaluation inputs, PEFT reload, threshold configuration, metrics and
   failure callback.
@@ -283,7 +286,8 @@ Suggested PR IDs are planning identifiers only. They are not GitHub PR numbers o
 
 ### T4-01 — Add Host Process Supervision
 
-- Status: N/A — not created.
+- Status: implemented, unverified — systemd unit, runtime preflight, digest-only image input,
+  health marker and SIGTERM chaining are present; EC2 reboot/shutdown has not been tested.
 - Goal: run one Training worker predictably on an EC2 host.
 - In scope: systemd or equivalent unit, startup validation, shutdown/checkpoint timing, restart
   policy, logs and disk ownership.
